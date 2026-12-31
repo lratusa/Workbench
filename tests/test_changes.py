@@ -124,7 +124,11 @@ def test_a_repository_without_commits(tmp_path):
 
 @pytest.mark.parametrize("limit", [{"max_file": 100}, {"max_total": 100}, {"max_files": 2}])
 def test_files_past_the_limits_are_listed_without_their_lines(limit, plain, tmp_path):
-    for name in ("same.bin", "touched.bin", "gone.bin"):
+    # The tracker admits the smallest files first. Reserve the two content
+    # slots for a.py and same.bin even when Windows gives all files one mtime.
+    # Both files under test must be metadata-only, independent of Git's -M.
+    (plain / "same.bin").write_bytes(b"x" * 900)
+    for name in ("touched.bin", "gone.bin"):
         (plain / name).write_bytes(b"x" * 1000)
     tracker = Tracker(tmp_path / "store", plain, **limit)
     before = tracker.take()
@@ -136,6 +140,7 @@ def test_files_past_the_limits_are_listed_without_their_lines(limit, plain, tmp_
     assert {p: c["status"] for p, c in changes.items()} == {
         "a.py": "changed", "touched.bin": "changed", "gone.bin": "removed", "made.bin": "new"}
     assert changes["touched.bin"]["patch"] == "" and changes["touched.bin"]["cut"]
+    assert changes["gone.bin"]["patch"] == "" and changes["gone.bin"]["cut"]
     assert "-two" in changes["a.py"]["patch"]
     assert tracker.compare(tracker.take(), tracker.take()) == []
 
