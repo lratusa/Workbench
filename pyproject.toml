@@ -1,0 +1,22 @@
+[project]
+name = "remote-workbench"
+version = "0.1.0"
+description = "Send work to this PC's coding agents from a phone, over Tailscale"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115,<1",
+    "uvicorn>=0.30,<1",
+    "psutil>=6",
+    "websocket-client==1.9.0",
+    "httpx>=0.27",
+    "webauthn>=3.1,<4",
+    "pypdfium2>=4.30,<6",
+    "pillow>=11,<13",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-xdist>=3"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

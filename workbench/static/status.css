@@ -1,0 +1,165 @@
+/* Live, read-only measurements. Project lists use the larger card. Tasks and
+   terminal keep the same seven numbers in two rows above the conversation. */
+.machine-overview,#machine-panel {
+  --health:var(--accent);
+  --line-soft:color-mix(in srgb,var(--line) 70%,var(--sheet));
+  font-variant-numeric:tabular-nums;
+}
+[data-tone="warn"]:is(.machine-overview,#machine-panel) { --health:var(--need); }
+[data-tone="bad"]:is(.machine-overview,#machine-panel) { --health:var(--bad); }
+.machine-overview {
+  display:block; color:var(--ink); width:100%; max-width:100%; text-align:left; cursor:pointer;
+  padding:.72rem .9rem .82rem; border:1px solid var(--line-soft); border-radius:1rem;
+  background:var(--sheet); margin:.72rem 0 .27rem; line-height:1.35;
+}
+#jobs .machine-overview,#job .machine-overview,#session .machine-overview { margin:0 0 .8rem; }
+.machine-overview small,.machine-body small,.machine-state time { color:var(--soft); font-size:.78rem; font-weight:400; }
+.machine-caption,.machine-head,.machine-state,.machine-cell>div,.machine-volumes>div,.machine-link,.machine-rates {
+  display:flex; align-items:center; gap:.44rem; min-width:0;
+}
+.machine-caption { font-size:.9rem; }
+.machine-caption strong,.machine-more,.machine-state time { flex:none; }
+.machine-dot {
+  display:inline-block; flex:none; width:.48rem; height:.48rem; border-radius:50%;
+  background:var(--health); box-shadow:0 0 0 .2rem color-mix(in srgb,var(--health) 12%,transparent);
+}
+.machine-condition { font-weight:570; color:var(--health); }
+.machine-caption .machine-condition { font-size:.78rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.machine-more { color:var(--accent); font-size:.8rem; margin-left:auto; }
+.machine-transfer,.machine-resources { display:grid; align-items:center; min-width:0; gap:.7rem; }
+.machine-transfer { grid-template-columns:.8fr 1.1fr 1.1fr; margin:.58rem 0; }
+.machine-transfer>span:not(.machine-message) { display:grid; min-width:0; gap:.08rem; }
+.machine-overview b { font-size:1rem; font-weight:640; letter-spacing:-.016em; white-space:nowrap; }
+.machine-transfer[data-link="ok"]>span:first-child b { color:var(--accent); }
+.machine-transfer[data-link="slow"]>span:first-child b { color:var(--need); }
+.machine-transfer>span+span { text-align:right; }
+.machine-transfer>span:nth-child(2) small { color:var(--accent); }
+.machine-transfer>span:nth-child(3) small { color:var(--work); }
+.machine-resources { grid-template-columns:repeat(4,minmax(0,1fr)); padding-top:.58rem; border-top:1px solid var(--line-soft); }
+.machine-resources>span { display:grid; grid-template-columns:auto auto; align-items:baseline; justify-content:space-between; gap:.23rem .14rem; }
+.machine-resources b { font-size:.86rem; }
+.machine-resources small { white-space:nowrap; }
+.machine-resources progress {
+  grid-column:1/-1; max-width:100%; min-width:0; width:100%; height:.24rem; border:0; margin:0;
+  background:var(--line); border-radius:1rem; overflow:hidden; appearance:none; accent-color:var(--meter);
+}
+.machine-resources>span { --meter:var(--accent); }
+.machine-resources>span.busy { --meter:var(--need); }
+.machine-resources progress::-webkit-progress-bar { background:var(--line); }
+.machine-resources progress::-webkit-progress-value { background:var(--meter); border-radius:1rem; }
+.machine-resources progress::-moz-progress-bar { background:var(--meter); border-radius:1rem; }
+.machine-overview .busy b { color:var(--need); }
+.machine-overview.compact {
+  padding:.38rem .66rem .42rem; margin:0 0 .48rem; background:var(--sheet); border-radius:.74rem;
+}
+.compact .machine-transfer,.compact .machine-resources {
+  display:flex; flex-wrap:wrap; justify-content:space-between; gap:.15rem .52rem;
+  margin:0; padding:0; border:0;
+}
+.compact .machine-transfer>span:not(.machine-message),.compact .machine-resources>span {
+  display:flex; gap:.25rem; align-items:center; min-width:0;
+}
+.compact .machine-transfer .machine-dot { width:.39rem; height:.39rem; margin:0 .16rem 0 .05rem; }
+.compact .machine-transfer b,.compact .machine-transfer small { font-size:.81rem; }
+.compact .machine-resources { margin-top:.19rem; }
+.compact .machine-resources b,.compact .machine-resources small { font-size:.76rem; }
+.machine-overview.without-load .machine-transfer>span:is(:nth-child(2),:nth-child(3)) { display:none; }
+.machine-overview.without-load .machine-transfer { grid-template-columns:1fr 2fr; margin-bottom:0; }
+.machine-message { color:var(--health); font-size:.8rem; grid-column:2/-1; }
+.compact:not(.without-load) .machine-message { width:100%; text-align:left; font-size:.76rem; }
+#terminal-status { display:none; margin-top:.24rem; background:var(--ground); }
+#tool-sheet.tool-pad #terminal-status { display:block; }
+#desk-header .pc-top #desk-alert { margin-left:auto; }
+#desk-header .pc-top #desk-job { white-space:normal; line-height:1.25; }
+@media (max-height:710px){
+  #desk-header .compact { margin-bottom:.28rem; padding-block:.28rem; }
+  #desk-header .pc-top { min-height:2.46rem; }
+}
+#machine-panel {
+  margin:auto auto 0; padding:0; color:var(--ink); border:none; border-radius:1.3rem 1.3rem 0 0;
+  width:min(100%,31rem); max-width:100%; height:fit-content; max-height:94dvh;
+  overflow-y:auto; overscroll-behavior:contain; background:var(--ground);
+}
+#machine-panel::backdrop { background:rgb(7 16 22 / .48); }
+.machine-head {
+  position:sticky; top:0; z-index:1; background:var(--ground); padding:.45rem var(--gutter) .35rem;
+  border-bottom:1px solid var(--line);
+}
+.machine-head h2 { margin:0 auto 0 0; font-size:1.15rem; }
+.machine-head button { margin:0; border:0; padding:0 .38rem; color:var(--accent); font-size:.91rem; }
+.machine-head #machine-refresh { color:var(--soft); }
+.machine-head #machine-refresh:disabled { opacity:.55; }
+.machine-body { padding:.75rem var(--gutter) calc(.9rem + env(safe-area-inset-bottom)); }
+.machine-state { font-size:.86rem; padding:0 .25rem; margin-bottom:.72rem; }
+.machine-state time { margin-left:auto; font-size:.73rem; }
+.machine-network,.machine-cell,.machine-volumes {
+  background:var(--sheet); border:1px solid var(--line-soft); border-radius:.92rem; padding:.8rem .9rem;
+}
+.machine-link { justify-content:space-between; }
+.machine-link>div { flex:none; }
+.machine-link small:not([hidden]) { display:block; }
+.machine-link small.slow { color:var(--need); }
+.machine-link .machine-trend { min-width:0; flex:1; }
+.machine-link strong { display:block; line-height:1.26; font-size:1.68rem; font-weight:620; letter-spacing:-.035em; }
+.machine-link .machine-trend { width:51%; height:3.1rem; }
+.machine-trend { display:block; width:100%; height:2rem; color:var(--accent); overflow:visible; }
+.machine-trend path { fill:none; vector-effect:non-scaling-stroke; stroke-linejoin:round; stroke-linecap:round; }
+.machine-trend .grid { stroke:var(--line-soft); stroke-width:1; }
+.machine-trend .line { stroke:currentColor; stroke-width:2; }
+.machine-trend circle { fill:currentColor; }
+.machine-body p { font-size:.76rem; line-height:1.5; color:var(--soft); margin:.5rem .1rem 0; }
+.machine-body .machine-help { padding:.7rem; background:var(--tint); color:var(--ink); margin-bottom:.75rem; font-size:.84rem; border-radius:.85rem; }
+.machine-body .machine-history { margin:.26rem 0 .62rem; }
+.machine-rates {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.22rem 1rem;
+  padding-top:.56rem; font-size:.83rem; border-top:1px solid var(--line-soft);
+}
+.machine-rates small { grid-column:1/-1; }
+.machine-rates .machine-trend { height:1.45rem; }
+.machine-rates .machine-trend:last-child { color:var(--work); }
+.machine-rates span { font-weight:570; white-space:nowrap; }
+.machine-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.6rem; margin-block:.6rem; }
+.machine-cell { display:flex; flex-direction:column; gap:.34rem; min-width:0; }
+.machine-cell>div,.machine-volumes>div { justify-content:space-between; flex-wrap:wrap; }
+.machine-cell>div { font-size:.89rem; font-weight:540; }
+.machine-cell strong { font-size:1.14rem; font-weight:630; letter-spacing:-.018em; }
+.machine-cell small { margin-top:auto; }
+.machine-body .warn strong,.machine-cell.warn .machine-trend { color:var(--need); }
+.machine-body progress {
+  --meter:var(--accent);
+  display:block; width:100%; height:.38rem; accent-color:var(--meter);
+  background:var(--well); border:none; appearance:none; border-radius:1rem; overflow:hidden; margin:.3rem 0;
+}
+.machine-body .warn progress,.machine-body .warn+progress { --meter:var(--need); }
+.machine-body progress::-webkit-progress-bar { background:var(--well); }
+.machine-body progress::-webkit-progress-value { background:var(--meter); border-radius:1rem; }
+.machine-body progress::-moz-progress-bar { background:var(--meter); border-radius:1rem; }
+.machine-volumes h3 { font-size:.93rem; font-weight:640; margin:0 0 .58rem; }
+.machine-volumes>div { margin-top:.48rem; font-size:.83rem; }
+.machine-volumes strong { font-weight:540; }
+.machine-volumes .machine-io { padding-top:.45rem; font-size:.78rem; color:var(--soft); }
+.machine-body .stale { opacity:.62; }
+@media (min-width:620px){
+  #machine-panel { margin:auto; border-radius:1.3rem; }
+  .machine-transfer>span:not(.machine-message) { display:flex; align-items:center; gap:.55rem; }
+  .machine-transfer>span+span { justify-content:flex-end; }
+  .machine-resources { column-gap:1.5rem; }
+  .compact .machine-resources { column-gap:.6rem; }
+}
+@media (max-width:365px){
+  .machine-overview { padding:.6rem .65rem; }
+  .machine-overview.compact { padding-inline:.48rem; }
+  .machine-caption { font-size:.83rem; gap:.37rem; }
+  .machine-caption .machine-condition,.machine-overview small,.machine-resources b { font-size:.72rem; }
+  .machine-transfer b { font-size:.83rem; }
+  .machine-transfer,.machine-resources { gap:.48rem; }
+  .compact .machine-transfer,.compact .machine-resources { column-gap:.3rem; }
+  .compact .machine-transfer b,.compact .machine-transfer small,.compact .machine-resources b,.compact .machine-resources small { font-size:.70rem; }
+  .compact .machine-transfer>span:not(.machine-message),.compact .machine-resources>span { gap:.15rem; }
+  .machine-body { padding-top:.6rem; }
+  .machine-grid { gap:.42rem; margin-block:.42rem; }
+  .machine-network,.machine-cell,.machine-volumes { padding:.65rem; }
+  .machine-body small,.machine-volumes strong,.machine-volumes>div,.machine-rates,.machine-state time { font-size:.72rem; }
+  .machine-state { font-size:.79rem; }
+  .machine-cell strong { font-size:1rem; }
+}

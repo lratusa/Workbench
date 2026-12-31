@@ -1,0 +1,72 @@
+# 连接手机与电脑
+
+返回 [README](../README.md) · [试一条真实任务](demo.md) · [数据与权限](../SECURITY.md)
+
+## 自己的项目
+
+先按 README 克隆仓库并完成 `uv sync --locked --python 3.12`。以下命令都在仓库根目录的 PowerShell 里运行。运行设置或换口令前，先让任务结束，然后按 Ctrl+C 退出当前实例。
+
+`--root` 接受**多个可信项目的父目录**，下一级子目录会显示为项目。不要选整个硬盘或用户主目录。请把工作台数据放在项目树外，只允许本人访问。首次运行默认使用 `%LOCALAPPDATA%\Workbench` 和示例项目。如果先前已经用示例配置过，请给真实项目分配新的数据目录，保留两套记录。
+
+```powershell
+$env:WORKBENCH_DATA = Join-Path $env:LOCALAPPDATA "Workbench-Projects"
+uv run --locked python -m workbench setup --root "D:\Code"
+uv run --locked python -m workbench run
+```
+
+用你现有的项目父目录替换 `D:\Code`。新开 PowerShell 窗口后要再次设置同一环境变量。切回示例时用原来的窗口，或在新窗口里使用默认数据目录。重复执行 `setup` 只更改显式指定的选项。已记录的根目录若已移动或改名，也请另选数据目录以隔离历史记录。
+
+## 手机连接
+
+只面向**同一位使用者**的可信设备。工作台能操作电脑，会话和文件有隐私。不要直连公网、做路由器端口映射或启用 Funnel。
+
+1. 电脑和手机都登录自己的 Tailscale，使用相同身份。电脑上先运行 `tailscale serve status`，确认默认 HTTPS 入口空闲。以下过程假设使用机器的专用 HTTPS 根路径。已有站点时不要覆盖，优先保留原服务。
+2. 在配置工作台的窗口停止当前实例，运行下方命令。按 Tailscale 提示完成所需的 HTTPS 配置。开启或更换远端身份会轮换口令并使旧登录失效。
+3. 手机上启用 Tailscale，在浏览器里打开 `setup` 输出的 `https://…ts.net/` 完整地址。用电脑上 `passcode.txt` 里的新口令登录。不要把该文件同步到手机或发到聊天里。
+
+```powershell
+uv run --locked python -m workbench setup --tailscale
+tailscale serve --bg http://127.0.0.1:18473
+uv run --locked python -m workbench run
+```
+
+远端限官方 [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) 的本机反代和同一登录身份。无登录身份的带标签设备不适用。`--bg` 保存的是 Serve 配置，电脑重启后还要启动 Workbench。关掉远端时停服，执行 `uv run --locked python -m workbench setup --no-tailscale`，按 [Serve CLI 文档](https://tailscale.com/docs/reference/tailscale-cli/serve) 仅移除本次添加的入口，再重启工作台。请勿重置机器上已有的其它路由。
+
+## 已有的电脑会话
+
+默认只显示 Workbench 自己管理的任务。用 `uv run --locked python -m workbench setup --desktop` 开启桌面发现，再执行 `run`。工作台会检查本机进程和 CLI 记录，显示所选项目树内的兼容会话。「学习」也可关联该项目的本机日志。`--no-desktop` 关闭发现，已经写入本地历史的内容会保留。
+
+| 场景 | 预期行为 |
+| --- | --- |
+| 从工作台发起的 Codex 任务 | 若工具确认当前轮次，支持插话。排队在下一轮处理，停止和关闭是不同操作 |
+| 已经打开的 CLI | 识别到会话后可看记录。能否发送、回答、打开终端或关闭，看当前可用操作。只读时请回到原窗口 |
+| 手机发送附件 | 给支持的目标发送，电脑项目中可能留下 `.wb-inbox/`。别把它提交进自己的 Git 仓库 |
+| 项目同时有多个会话 | 核对项目和会话尾号。桌面发现开启后，如果已有同项目会话或扫描未完成，新建可能会被拒绝 |
+| 「学习」 | 按需调用 Claude Code，默认用 Sonnet。点可用的行号看当前文件。若已经修改过代码，行号可能变化 |
+| 电脑状态 | 往返时间包含浏览器和服务处理时间。流量是采样期间整台电脑的传输速率，无法据此测得宽带上限。无可用 GPU 数据时显示空值 |
+
+### 可选的原生终端
+
+仅需要新开双控窗口时使用。需要 Rust stable、Windows MSVC 构建工具和 Windows SDK。在默认端口 `18473` 启用桌面发现。第一次安装可运行下面的命令。构建产物留在本机。
+
+```powershell
+cargo test --locked --manifest-path terminal/Cargo.toml
+cargo build --release --locked --manifest-path terminal/Cargo.toml
+$data = if ($env:WORKBENCH_DATA) { $env:WORKBENCH_DATA } else { Join-Path $env:LOCALAPPDATA "Workbench" }
+$bin = Join-Path $data "terminal"
+New-Item -ItemType Directory -Force -Path $bin | Out-Null
+Copy-Item -LiteralPath "terminal\target\release\workbench-terminal.exe" -Destination (Join-Path $bin "Workbench-Terminal.exe")
+& (Join-Path $bin "Workbench-Terminal.exe") --doctor
+```
+
+新双控窗口的适配器检查版本、进程、项目与窗口状态。当前匹配的版本为 Codex CLI 0.180.0、Claude Code 2.1.358、Kimi Code 2.5.1、Antigravity CLI 1.6.6。版本匹配也需要会话本身允许操作。不要为通过检查而降级软件。
+
+普通任务查找 PATH 上的工具或已知的本机安装目录。[Claude Code](https://code.claude.com/docs/en/setup) 支持原生安装和 npm 的 Windows 二进制入口。可选原生终端只认限定的目录，包括用户 `.local\bin` 中的 Claude、`%LOCALAPPDATA%\agy\bin` 中的 agy，以及 npm 的用户目录、Program Files 的 nodejs 目录、用户目录下的 anaconda3。自定义 Node 版本管理器或多版本并存时，识别结果可能不同。原生终端不可用时仍可使用普通任务。
+
+## 常见问题
+
+- **端口被占用**　先确认原实例是否还在运行。新配置可用 `setup --port 18474`，浏览器和 Serve 上游也要改用对应端口。「学习」与主界面共用端口，无需再启动第二个服务。
+- **口令丢失或设备丢失**　停止实例后运行 `uv run --locked python -m workbench passcode`，使旧会话和通行密钥失效，再启动。新口令文件只留在私有目录。
+- **自动选择工具失败**　自动路由依赖 Claude Code。只装 Codex 时，请明确选择项目和工具。
+- **已发送，没看到回应**　先检查任务里的发送状态和最新对话。网络断开时结果可能暂时未知，刷新确认后再决定是否重试。
+- **学习打不开或无法回答**　确认已登录、项目仍在所选目录中、电脑上 Claude Code 能单独使用。学习模块与工作台同源，不要求额外开放端口。

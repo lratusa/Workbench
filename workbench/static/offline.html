@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>连接状态 · Workbench 手机</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="page">
+  <p class="meta">Workbench 手机</p>
+  <h1>暂时连不上电脑</h1>
+  <p id="advice">检查手机上的 Tailscale 是否已连接，再确认电脑已开机、能联网，工作台正在运行。</p>
+  <p>现在看不到实时网速和电脑负载。连接中断不代表任务已停止。</p>
+  <button id="again" class="primary" type="button">重新连接</button>
+  <p class="hint" role="status">恢复连接后会自动返回。</p>
+</main>
+<script src="offline.js" type="module"></script>
+</body>
+</html>
