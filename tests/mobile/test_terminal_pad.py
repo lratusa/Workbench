@@ -62,6 +62,13 @@ def test_codex_open_question_and_closed_or_quoted_question_are_distinct(phone,mo
     rows.extend(["Question 1/1 (1 unanswered)","Which connection?","› 1. Wi-Fi","  2. USB",
                  "tab to add notes | enter to submit answer | esc to interrupt"])
     assert status()==(False,True)
+    rows[:] = ["• Queued follow-up inputs", "Which connection?", "  › 1. Wi-Fi", "    2. USB",
+               "  enter submit   ctrl+] skip   shift+→ main prompt"]
+    assert status() == (False, True)
+    frame = phone.get(url).json()
+    assert frame["answer_ready"] and frame["can_return_to_prompt"]
+    rows[:] = ["Queued follow-up inputs", "enter submit", "› Ask Codex to do anything"]
+    assert status() == (False, False)
     rows[:]=["Questions 1/1 answered","  answer: USB","• You answered 1 question","› Ask Codex to do anything"]
     assert status()==(False,False)
     rows[:]=["We have 1 question about the report.","› Ask Codex to do anything"]
@@ -88,6 +95,52 @@ def test_keyboard_rejects_cross_target_raw_input_expired_or_closed_window(phone,
     reg.rows.clear()
     assert phone.post(url+"/key",json=body).status_code==404
     assert not events
+
+
+@pytest.mark.parametrize("agent", ["claude", "codex"])
+def test_send_queued_requires_both_verified_claude_and_native_shortcut(phone,agent,monkeypatch):
+    reg = use(phone.desk)
+    peer = reg.add(agent, "Other", phone.desk.settings.root, "d")
+    reg.states[peer["id"]] = "busy"
+    url = "/api/pc/native-" + peer["id"]
+    seen = []
+    stub = simulate(peer,seen)
+    state = {}
+    def run(peer,request=None):
+        if request:
+            return stub(peer,request)
+        return dict(stub(peer),**state)
+    monkeypatch.setattr(pad,"operate",run)
+    for proof in (None, "private-queued-proof"):
+        state["queued"] = proof
+        frame = phone.get(url+"/screen").json()
+        allowed = agent=="claude" and bool(proof)
+        assert frame["can_send_queued"] is allowed and "private-queued-proof" not in str(frame)
+        data=dict(ticket=ticket(),version=frame["version"],frame=frame["frame"],key="claude_send_now")
+        if allowed:
+            for _ in range(2):
+                assert phone.post(url+"/key",json=data).json()["status"]=="pressed"
+            assert len(seen)==1 and seen[0]["key"]=="claude_send_now" and seen[0]["queued"]==proof
+        else:
+            assert phone.post(url+"/key",json=data).status_code==409 and not seen
+
+
+def test_paused_frame_has_clear_expiry_and_cannot_write(phone,monkeypatch):
+    peer = use(phone.desk).rows["a"*32]
+    url = "/api/pc/native-" + peer["id"]
+    presses = []
+    monkeypatch.setattr(pad, "operate", simulate(peer, presses))
+    frame = phone.get(url + "/screen").json()
+    token = frame["frame"]
+    frames = phone.desk.pad.frames
+    frames[token] = (0, *frames[token][1:])
+    request = dict(ticket=ticket(), version=frame["version"], frame=token, key="type", text="保留")
+    expired = phone.post(url + "/key", json=request)
+    assert expired.status_code == 409 and "过期" in expired.json()["detail"]
+    assert token not in frames and not presses
+    fresh = phone.get(url + "/screen").json()
+    accepted = phone.post(url + "/key", json=dict(request, ticket=ticket(), frame=fresh["frame"]))
+    assert accepted.status_code == 200 and len(presses) == 1
 
 
 def test_existing_claude_manual_terminal_is_available_even_when_no_chat_channel(phone,monkeypatch):

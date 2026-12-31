@@ -15,7 +15,6 @@ import subprocess
 import sys
 import threading
 import time
-import unicodedata
 
 import psutil
 from fastapi import HTTPException
@@ -97,16 +96,21 @@ def _mask(lines):
     return [" "*(len(x)-len(x.lstrip()))+clean(x) if x.strip() else "" for x in lines]
 
 
-def _question_state(lines):
+def _question_info(lines):
     # A tall window may have many blank lines below the prompt. A reply that
     # merely mentions "1 question" must not suggest sending a shortcut.
     footer="\n".join([line.strip() for line in lines if line.strip()][-18:]).casefold()
     if (re.search(r"\bquestion\s+\d+\s*/\s*\d+\s+\(\d+\s+unanswered\)",footer)
-            or re.search(r"\benter to (?:submit answer|submit answers|confirm answer)\b",footer)):
-        return False, True
+            or win_screen._ANSWER.search(footer) or win_screen.MAIN_PROMPT.search(footer)):
+        switch = bool(win_screen.MAIN_PROMPT.search(footer))
+        return False, True, switch or bool(win_screen._ANSWER.search(footer)), switch
     queued=bool(re.search(r"shift\s*\+\s*(?:←|left)\s+to answer|个问题待",footer)
                 or ("queued follow-up inputs" in footer and re.search(r"\b\d+\s+questions?\b",footer)))
-    return queued, False
+    return queued, False, False, False
+
+
+def _question_state(lines):
+    return _question_info(lines)[:2]
 
 
 def _id(target,version,peer):
@@ -114,9 +118,8 @@ def _id(target,version,peer):
 
 
 def _valid(key,text):
-    return (key in win_screen.KEYS and text=="") or (
-        key=="type" and 0<len(text)<=1500 and all(unicodedata.category(x) not in
-           ("Cc","Cf","Cs","Zl","Zp") for x in text))
+    return ((key in win_screen.KEYS or key=="claude_send_now") and text=="") or (
+        key=="type" and win_screen.valid_text(text))
 
 
 class Pad:
@@ -156,14 +159,16 @@ class Pad:
         address=_id(target,version,peer)
         token=secrets.token_hex(24)
         with self.lock:
-            self.frames[token]=time.monotonic()+30,address,frame["signature"],began
+            proofs={name:frame.get(name) for name in ("editor","menu","queued")}
+            self.frames[token]=(time.monotonic()+30,address,frame["signature"],began,proofs)
             while len(self.frames)>512:
                 self.frames.popitem(last=False)
         lines=_mask(lines)
-        hint,answering=_question_state(lines) if peer["agent"]=="codex" else (False,False)
+        hint,answering,ready,switch=_question_info(lines) if peer["agent"]=="codex" else (False,)*4
         return dict(version=version,frame=token,rows=lines,cursor=frame["cursor"],columns=frame["columns"],
                     highlights=frame.get("highlights",[]),pending=bool(frame.get("pending")),
-                    question=hint,answering=answering)
+                    question=hint,answering=answering,answer_ready=ready,can_return_to_prompt=switch,
+                    can_send_queued=bool(peer["agent"]=="claude" and proofs["queued"]))
 
     def key(self,target,body):
         def go():
@@ -173,14 +178,22 @@ class Pad:
             identity=_id(target,version,peer)
             with self.lock:
                 record=self.frames.get(body.frame)
-                if (body.version!=version or not record or record[1]!=identity or record[0]<time.monotonic()
+                if (body.version!=version or not record or record[1]!=identity
                         or record[3]<=self.last.get(identity,-1)):
                     raise HTTPException(409,"此画面已更新，请核对后再按一次。")
                 del self.frames[body.frame]
-                result=operate(peer,dict(key=body.key,text=body.text,signature=record[2]))
+                if record[0] < time.monotonic():
+                    raise HTTPException(409, "画面已过期，未发送。请核对最新画面后再按一次。")
+                if body.key=="claude_send_now" and (peer["agent"]!="claude" or not record[4].get("queued")):
+                    raise HTTPException(409, "当前未显示 Claude 的立即发送提示，未按键。请核对队列。")
+                result=operate(peer,dict(key=body.key,text=body.text,signature=record[2],**record[4]))
                 status=result.get("status")
-                if status in ("changed","occupied","unavailable","rejected"):
-                    raise HTTPException(409,"终端画面或输入状态已改变，未发送。")
+                if status == "changed":
+                    raise HTTPException(409, "终端内容有变化，未发送。请核对最新画面后再按一次。")
+                if status == "occupied":
+                    raise HTTPException(409, "电脑正在输入或选中文字，未发送。请稍后刷新。")
+                if status in ("unavailable","rejected"):
+                    raise HTTPException(409, "暂时无法核对原终端，未发送。请刷新后重试。")
                 now=time.monotonic_ns()
                 self.last={k:v for k,v in self.last.items() if v>now-32_000_000_000}
                 self.last[identity]=now

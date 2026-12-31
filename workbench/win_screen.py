@@ -10,6 +10,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 
 # virtual key, UTF-16 unit, Win32 modifier mask
 KEYS={
@@ -72,7 +73,145 @@ def describe(grid,cols,height):
     return rows,colors,selected
 
 
-def snapshot(k,inp,out,mode):
+# Account for activity animation, never discard arbitrary output or a changed
+# prompt. Native cells use UTF-16 and may include double-width characters.
+_ELAPSED = r"(?:\d+(?:\.\d+)?[hms]\s*){1,3}"
+# Windows can leave old cells immediately after the clock, e.g. "(6s)t".
+# Match the clock itself and retain every suffix cell, including warnings.
+_PERSISTENT = re.compile(
+    r"(?:(.*\? for shortcuts)\s+)?\s*Persistent \(" + _ELAPSED + r"(\).*)")
+_WARNING_LINE = re.compile(r"\s*[|·•]?\s*⚠\s*\d+ warnings?\s*[·•]\s*f2 to view", re.I)
+_BUSY = re.compile(
+    r"\s*(?:[•◦∙·⋅✳✻✽∗*]\s+)?([^\s›❯].*?)\s+\(" + _ELAPSED
+    + r"[·•⋅∙]\s*(esc to interrupt|esc to cancel|ctrl\+c to interrupt)\)(\s+.*)?", re.I)
+_ACTIVITY = re.compile(
+    # Claude starts with just a verb and rotating glyph, then adds a clock.
+    # Repainting a wide ellipsis on Windows can leave "… 17s)".
+    r"\s*[·✢✳✴✶✻✽✺✹✵✱∗*]\s*([^\W\d_][\w. '\-]{0,47})(?:…|\.{3})"
+    + r"(?:(?:\s+\(?|\()" + _ELAPSED
+    + r"(?:·\s*(?:[↓↑↕]\s*)?[\d,.]+[kKmM]?\s+tokens?\s*)?"
+    + r"(?:·\s*(thinking|esc to interrupt|thought for " + _ELAPSED + r")\s*)?\))?")
+_RUNNING = re.compile(r"(.+\S)\s+\(" + _ELAPSED + r"(?:·\s*(timeout [\d.hms ]+))?\)")
+_ANSWER = re.compile(r"\benter to (?:submit|confirm) answers?\b", re.I)
+_QUESTION_TIMER = re.compile(r"(\s*\?\s+\d+\s+questions?)(?:\s*[·•]\s*\d{1,4}s)?", re.I)
+MAIN_PROMPT = re.compile(
+    r"\benter\s+submit\s+ctrl\s*\+\s*\]\s+skip\s+shift\s*\+\s*(?:→|right)\s+main prompt\b", re.I)
+
+
+def _fingerprint(mode, cols, cur, lines):
+    return hashlib.sha256(json.dumps([mode, cols, cur, lines], ensure_ascii=False).encode()).hexdigest()
+
+
+_CLAUDE_MODE = re.compile(
+    r"(?:⏵⏵\s+(?:auto mode on|bypass permissions on|accept edits on)|⏸\s+(?:manual|plan) mode on)"
+    r"(?:\s+\(shift\+tab to cycle\))?(?:\s*[·•]\s*\d+ background tasks?)?"
+    r"(?:\s*[·•]\s*(esc to interrup))?(?:\s*[·•]\s*←\s*\d+ agents?)?"
+    r"(?:\s*[·•]\s*↓ to manage)?")
+_APPROVAL_ITEM = re.compile(
+    r"^\s*❯\s*\d+[.)]\s*(?:allow|always allow|approve|deny|yes|no|accept|同意|允许|确认|拒绝)\b", re.I)
+
+
+def _claude_editor(rows, colors, cur, cols, mode):
+    """Only between Claude's prompt rules, with its busy footer. No menu shortcuts."""
+    y = cur[1]
+    if not 0 < y < len(rows)-1:
+        return None
+    rules = [i for i, line in enumerate(rows) if re.fullmatch(r"\s*─{10,}", line)]
+    if len(rules) < 2:
+        return None
+    top, bottom = rules[-2:]
+    if not top < y < bottom or not re.match(r"^\s*❯(?:\s|$)", rows[top+1]):
+        return None
+    if _APPROVAL_ITEM.match(rows[top+1]):
+        return None
+    footer = " ".join(rows[bottom+1:]).casefold()
+    flags = footer.replace("bypass permissions on", "")
+    if re.search(r"confirm|approve|permission|esc to cancel", flags):
+        return None
+    if "esc to interrupt" not in flags:
+        # Claude hides the shortcut for a draft. Windows may also clip its
+        # last cell. Both cases require a known mode and adjacent busy line.
+        status = _CLAUDE_MODE.fullmatch(footer.strip())
+        if (not status or not (status[1] or rows[top+1].lstrip()[1:].strip())
+                or not any(_ACTIVITY.fullmatch(line) for line in rows[max(0,top-4):top])):
+            return None
+
+    stable = []
+    for i, line in enumerate(rows):
+        style = colors[i].hex()
+        if i < top:
+            task = _ACTIVITY.fullmatch(line)
+            hint = rows[i+1].strip().removeprefix("⎿").strip()
+            tool = _RUNNING.fullmatch(line) if hint == "(ctrl+b to run in background)" else None
+            if task or tool:
+                # Keep the verb / actual command and all selection backgrounds.
+                # Foreground brightness pulses on these two status rows.
+                line = ("activity", *task.groups()) if task else ("running", *tool.groups())
+                style = bytes(c & 0xf0 for c in colors[i]).hex()
+            elif (i == top-1 and i > 0 and _ACTIVITY.fullmatch(rows[i-1])
+                  and line.strip() in ("", "◐ medium · /effort")):
+                # The default effort hint times out while the user is typing.
+                line = ""
+                style = bytes(c & 0xf0 for c in colors[i]).hex()
+        elif i == bottom+1 and "esc to interrup" in line.casefold():
+            # The startup shortcut expires too. Keep any actual task/agent
+            # count, footer mode and selection background in the comparison.
+            line = re.sub(r"esc to interrup(?:t(?:\s*·\s*← for agents)?)?$", "esc to interrupt", line)
+            style = bytes(c & 0xf0 for c in colors[i]).hex()
+        stable.append((line, style))
+    return _fingerprint(mode, cols, cur, stable)
+
+
+def _claude_queue(rows, cur, editor):
+    """Require both native queue indicators and an untouched Claude editor."""
+    y = cur[1]
+    if not editor or not re.fullmatch(r"\s*❯\s+Press up to edit queued messages", rows[y]):
+        return None
+    if not any(re.fullmatch(r"\s*⎿\s+Queued\s*[·•]\s*ctrl\+x ctrl\+s to send now", line)
+               for line in rows[:y]):
+        return None
+    return editor
+
+
+def _queue_cursor(rows, selected, cur, cols, last):
+    """Codex repaints the numbered choice menu with the caret parked off the choices."""
+    controls = last
+    if controls >= 0 and _WARNING_LINE.fullmatch(rows[controls]):
+        controls -= 1
+    on_clock = False
+    if controls >= 0 and (clock := _PERSISTENT.fullmatch(rows[controls])):
+        # Only the elapsed digits and units, never the shortcut or warning.
+        end = clock.start(2)
+        start = rows[controls].rfind("(", 0, end) + 1
+        on_clock = cur[1] == controls and start <= cur[0] < end
+        controls -= 1
+    if controls < 0 or not MAIN_PROMPT.fullmatch(rows[controls].strip()):
+        return False
+    header = next((i for i in range(controls - 1, -1, -1)
+                   if rows[i].strip() in ("• Queued follow-up inputs", "Queued follow-up inputs")), -1)
+    if header < 0:
+        return False
+    marks = [i for i in range(header + 1, controls) if re.match(r"\s*›\s+\d+\.\s+\S", rows[i])]
+    if len(marks) != 1 or marks[0] not in selected:
+        return False
+    x, y = cur
+    return (on_clock or (y == len(rows) - 1 and x == cols - 1)
+            or (0 <= y < header and bool(_BUSY.fullmatch(rows[y]))))
+
+
+def _matches(frame, command):
+    if command.get("key") == "claude_send_now":
+        return bool(frame.get("queued") and frame["queued"] == command.get("queued"))
+    if frame["signature"] == command["signature"]:
+        return True
+    # These extra proofs are single-use and scoped to the action and agent.
+    if command.get("key") in ("up", "down", "enter", "shift_right") and frame.get("menu"):
+        return frame["menu"] == command.get("menu")
+    return bool(command.get("key") in ("type", "enter") and frame.get("editor")
+                and frame["editor"] == command.get("editor"))
+
+
+def snapshot(k,inp,out,mode,agent=None):
     s=Info()
     if not k.GetConsoleScreenBufferInfo(out,c.byref(s)):
         raise OSError()
@@ -88,16 +227,41 @@ def snapshot(k,inp,out,mode):
     rows,colors,selected=describe(chars,cols,height)
     # Navigation, cursor, selected row, or actual text changes invalidate Enter.
     # A spinner and the elapsed seconds on an activity line may advance harmlessly.
-    stable=[]
-    for n,row in enumerate(rows):
-        if re.search(r"(?i)(?:esc to (?:interrupt|cancel)|ctrl\+c to interrupt)",row):
-            row=re.sub(r"\b\d+(?:\.\d+)?(?:s|m|h)\b","~",row)
-            row=re.sub(r"^[^\w]+","",row)
-            stable.append((row,""))
+    stable = []
+    last = next((i for i in reversed(range(height)) if rows[i].strip()), -1)
+    # In the queued-answer UI Codex can park the hidden cursor on its
+    # spinner above the question. Require both the queue and its controls.
+    parked = False
+    if agent == "codex" and 0 <= cur[1] < last:
+        below = "\n".join(rows[cur[1]+1:]).casefold()
+        parked = "queued follow-up inputs" in below and bool(MAIN_PROMPT.search(below))
+    for n, row in enumerate(rows):
+        if (agent == "codex" and (n == last or (n == last-1 and _WARNING_LINE.fullmatch(rows[last])))
+                and (clock := _PERSISTENT.fullmatch(row))):
+            # Codex can park the cursor on the footer during a question. Only
+            # recognize that case with a shortcut strip or answer instruction.
+            question = any(_ANSWER.search(x) or MAIN_PROMPT.fullmatch(x.strip()) for x in rows[max(0,n-8):n])
+            if n > cur[1] or (n == cur[1] and clock[1]) or question:
+                stable.append((("clock", clock[1], clock[2]), bytes(x & 0xf0 for x in colors[n]).hex()))
+                continue
+        # The queue countdown appears only near its deadline. Retain the
+        # question count and require the actual queue shortcut on the next row.
+        if (agent == "codex" and 0 < n < last and n != cur[1]
+                and (queued := _QUESTION_TIMER.fullmatch(row))
+                and rows[n-1].strip() in ("• Queued follow-up inputs", "Queued follow-up inputs")
+                and rows[n+1].strip() == "shift+← to answer"):
+            stable.append((("queued", queued[1]), bytes(x & 0xf0 for x in colors[n]).hex()))
+        elif (n != cur[1] or parked) and (busy := _BUSY.fullmatch(row)):
+            # Keep commands and duration arguments such as "sleep 10s".
+            stable.append((("busy", *busy.groups()), bytes(x & 0xf0 for x in colors[n]).hex()))
         else:
-            stable.append((row,colors[n].hex()))
-    token=hashlib.sha256(json.dumps([mode,cols,cur,stable],ensure_ascii=False).encode()).hexdigest()
-    return dict(signature=token,rows=rows,columns=cols,cursor=cur,highlights=selected,
+            stable.append((row, colors[n].hex()))
+    token = _fingerprint(mode, cols, cur, stable)
+    editor = _claude_editor(rows, colors, cur, cols, mode) if agent == "claude" else None
+    menu = (_fingerprint(mode, cols, "queued-choice", stable)
+            if agent == "codex" and _queue_cursor(rows, selected, cur, cols, last) else None)
+    return dict(signature=token,editor=editor,menu=menu,queued=_claude_queue(rows,cur,editor),
+                rows=rows,columns=cols,cursor=cur,highlights=selected,
                 pending=not (0<=cur[0]<cols and 0<=cur[1]<height))
 
 
@@ -112,11 +276,18 @@ def typing(k,inp):
     return amount.value==len(events) or any(e.event==1 and e.down for e in events[:amount.value])
 
 
+def valid_text(text):
+    # Accept printable text, including full-width and non-breaking spaces,
+    # while rejecting control, format and line separator characters.
+    return 0 < len(text) <= 1500 and all(
+        ch.isprintable() or unicodedata.category(ch) == "Zs" for ch in text)
+
+
 def records(command):
     key=command.get("key")
     if key=="type":
         text=command["text"]
-        if not 1<=len(text)<=1500 or not text.isprintable():
+        if not valid_text(text):
             raise ValueError()
         encoded=text.encode("utf-16-le")
         pairs=[]
@@ -124,6 +295,9 @@ def records(command):
             u=int.from_bytes(encoded[i:i+2],"little")
             vk=ord(chr(u).upper()) if u<128 and chr(u).isalnum() else 32 if u==32 else 0xe7
             pairs.append((vk,u,16 if 65<=u<=90 else 0))
+    elif key=="claude_send_now":
+        # A single, user-confirmed chord. No delay, replay, or general Ctrl+S key.
+        pairs=[KEYS["ctrl_x"],(ord("S"),19,8)]
     else:
         pairs=[KEYS[key]]
     return (Input*(2*len(pairs)))(*(Input(1,down,1,vk,0,ch,flags) for vk,ch,flags in pairs for down in (1,0)))
@@ -164,7 +338,7 @@ def operate(peer):
                 raise OSError()
             return mode.value
         mode=verify()
-        frame=snapshot(k,inp,out,mode)
+        frame=snapshot(k,inp,out,mode,peer.get("agent"))
         if typing(k,inp):
             frame["pending"]=True
         if command is None:
@@ -172,7 +346,7 @@ def operate(peer):
             return frame
         if frame["pending"]:
             return {"status":"occupied"}
-        if frame["signature"]!=command["signature"]:
+        if not _matches(frame,command):
             return {"status":"changed"}
         events=records(command)
         size=w.DWORD()

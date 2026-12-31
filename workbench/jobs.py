@@ -119,8 +119,10 @@ class Jobs:
                 carry="queued" if not outcome and job["state"] in ("running","queued") else "unconfirmed"
             elif turn.get("started") and not Jobs._lost_turn(turn,job.get("lead")):
                 carry="unconfirmed"
-            if turn.get("reply_tickets"):
-                delivery.update(dict.fromkeys(turn["reply_tickets"],carry))
+            if turn.get("reply_tickets") and not turn.get("withdrawn"):
+                # A later launch can explicitly include a lost turn's inputs.
+                for ticket in turn["reply_tickets"]:
+                    delivery.setdefault(ticket,carry)
         return delivery
 
     def pc_rows(self) -> list[dict]:
@@ -231,8 +233,15 @@ class Jobs:
         with self._lock:
             job = copy.deepcopy(self._jobs.get(job_id))
         if job:
-            for turn in job["turns"]:
-                turn.pop("reply_tickets",None)
+            job.pop("_switch_from",None)
+            for turn in [job, *job["turns"], *job.get("waiting", ())]:
+                if batch := turn.pop("_pending_inputs", None):
+                    turn["pending_count"] = len(batch)
+                for item in turn.get("attachments", ()):
+                    item.pop("_upload_version", None)
+                turn.pop("reply_tickets", None)
+                if images := turn.pop("pictures", None):
+                    turn["picture_names"] = [Path(name).name for name, _ in images]
             job["files"] = self._files(job_id)
         return job
 
@@ -322,7 +331,7 @@ class Jobs:
                           and bool(j.get("lead")) == bool(job.get("lead"))), None)
             if known:
                 return self.get(known["id"])
-            job["attachments"] = self.uploads.take(list(attachments), self._inbox(job))
+            job["attachments"] = self._take_uploads(job, attachments)
             job["tickets"] = [ticket] if ticket else []
             self._jobs[job["id"]] = job
             self._outbox(job).mkdir(parents=True)
@@ -369,7 +378,7 @@ class Jobs:
                     pictures=[(str(p),stamp(Path(p))[0]) for p in images]
                 except OSError:
                     raise JobError("附件已变化，请重新选择。") from None
-            taken = self.uploads.take(list(attachments), self._inbox(job))
+            taken = self._take_uploads(job, attachments)
             job["tickets"] = [*job.get("tickets", []), *([ticket] if ticket else [])][-KEEP_TICKETS:]
             job.setdefault("waiting", []).append({"id": secrets.token_hex(4), "text": text, "attachments": taken, "by": by,
                                                   "review": review,**({"ticket":ticket} if ticket else {}),
@@ -380,13 +389,58 @@ class Jobs:
                 job["redirect"] = job.get("redirect", False) or (now and job["state"] == "running")
                 self._save(job)
 
+    @staticmethod
+    def _can_withdraw_input(job, index):
+        # A retry may already have carried this input into a process, even
+        # when its own failed turn has no start time or session ID.
+        turns = job["turns"]
+        return (not job.get("lead") and 0 <= index < len(turns)
+                and turns[index].get("reply") and not turns[index].get("withdrawn")
+                and all(t.get("started") is None for t in turns[index:]))
+
     def withdraw(self, job_id: str, waiting_id: str) -> dict:
         """Takes back a message the agent hasn't been given yet. Its text and files can be sent again."""
         with self._lock:
             job = self._need(job_id)
+            # A bad image must not permanently block an existing conversation.
+            # Withdraw the whole affected input, including any path in its text.
+            latest = (job.get("turns") or [{}])[-1]
+            bad = latest.get("invalid_input")
+            if bad and bad["id"] == waiting_id and job["state"] == "failed":
+                index = bad["turn"] - 1
+                turns = job["turns"]
+                if not self._can_withdraw_input(job, index):
+                    raise JobError("消息已变化，请刷新后核对。")
+                source = turns[index]
+                removed = source
+                batch = source.get("_pending_inputs")
+                if batch:
+                    part = bad.get("part")
+                    if type(part) != int or not 0 <= part < len(batch) or len(batch) != bad.get("count"):
+                        raise JobError("消息已变化，请刷新后核对。")
+                    removed = batch.pop(part)
+                    source.setdefault("withdrawn_parts", []).append(dict(text=removed["text"], names=bad["names"]))
+                    source.update(self._combine(batch))
+                    if len(batch) == 1:
+                        source.pop("_pending_inputs")
+                else:
+                    source["withdrawn"] = True
+                latest.pop("invalid_input")
+                remaining = sum(not t.get("retry") for _, t in self._unsent_media(job))
+                job["error"] = "已撤回这条追加。"
+                if remaining:
+                    job["error"] += f"另有 {remaining} 条记录未发送，重试或下次追加时会一起发送。"
+                else:
+                    latest["no_retry"] = True
+                    job["error"] += "没有待发消息。可以重新输入或选择文件。"
+                self._save(job)
+                if self.on_withdraw:
+                    for ticket in removed.get("reply_tickets", []):
+                        self.on_withdraw(job_id, len(turns), ticket)
+                return {"text": removed["text"], "attachments": []}
             message = next((w for w in job.get("waiting", []) if w["id"] == waiting_id), None)
             if not message:
-                raise JobError("Too late: the agent already has that message.")
+                raise JobError("记录已变化，未执行撤回。请刷新后核对。")
             job["waiting"].remove(message)
             if not job["waiting"]:
                 job["redirect"] = False
@@ -407,7 +461,12 @@ class Jobs:
         self._check_choice(None, agent)
         with self._lock:
             job = self._need(job_id, "failed", "cancelled")
+            if job["turns"] and job["turns"][-1].get("no_retry"):
+                raise JobError("这条追加已撤回，请输入新消息。")
             if agent and agent != job["agent"]:
+                # A blocked handoff must not detach the original conversation.
+                if job["turns"] and (job.get("session_id") or job.get("copy_of")) and not job.get("lead"):
+                    job["_switch_from"] = {k:job.get(k) for k in ("agent","session_id","copy_of")}
                 job.update(agent=agent, session_id=None, copy_of=None, generation=job.get("generation", 0) + 1)
                 job.setdefault("picked", {})["agent"] = agent
             job["held"] = False
@@ -478,6 +537,19 @@ class Jobs:
     def _inbox(self, job: dict) -> Path:
         return self._dir / job["id"] / "inbox"
 
+    def _take_uploads(self, job, attachments):
+        inbox = self._inbox(job)
+        files = self.uploads.take(list(attachments), inbox)
+        if files and self.interactive_codex:
+            from .exchange import stamp
+            # Bind it to this message. A later upload can reuse the same name.
+            for item in files:
+                try:
+                    item["_upload_version"] = stamp(inbox / item["name"])[0]
+                except OSError:
+                    item["_upload_version"] = "unavailable"
+        return files
+
     def _files(self, job_id: str) -> list[dict]:
         outbox = self._dir / job_id / "files"
         found = [p for p in sorted(outbox.rglob("*")) if p.is_file()][:200]
@@ -519,6 +591,10 @@ class Jobs:
                         print(f"Still can't save job {job['id']}: {exc}", file=sys.stderr)
 
     def _set(self, job: dict, state: str, error: str | None = None):
+        if state in ("running","failed","cancelled") and (original := job.pop("_switch_from", None)):
+            if state != "running" and not job["turns"][-1].get("started"):
+                job.update(original, generation=job.get("generation",0)+1)
+                job.setdefault("picked", {})["agent"] = original["agent"]
         # the end of a round is news for the lead, not for the person
         job.update(state=state, error=error, seen=bool(job.get("lead")) or state not in ("done", "failed", "needs_choice"))
         self._save(job)
@@ -591,8 +667,11 @@ class Jobs:
                 self._set(job, "needs_choice", error)
 
     def _queue(self, job: dict, reply: str | None = None, attached: list[dict] | None = None, retry: bool = False,
-               following: str | None = None, by: str = "person", review: bool = False, pictures=(), reply_tickets=()):
+               following: str | None = None, by: str = "person", review: bool = False, pictures=(), reply_tickets=(), batch=None):
         job.update(cancel=False, redirect=False, away=False)
+        if not job["turns"]:
+            pictures = job.pop("pictures", pictures)
+            reply_tickets = job.pop("reply_tickets", reply_tickets)
         if job.get("lead"):
             job["approved"] = None
             by = by if job["turns"] else "lead"
@@ -602,8 +681,22 @@ class Jobs:
                              **({"reply_tickets":reply_tickets} if reply_tickets else {}),
                              "activity": [], "denied": 0, "started": None, "ended": None, "outcome": None,
                              **({"by": by, "review": review, "changes": None} if job.get("lead") else {})})
+        if batch:
+            job["turns"][-1]["_pending_inputs"] = batch
+        # A project conflict can prevent validation altogether. Keep the
+        # last invalid input actionable with a new id until it is rechecked.
+        turns = job["turns"]
+        if len(turns) > 1 and (previous := turns[-2].get("invalid_input")) and not turns[-2].get("started"):
+            turns[-1]["invalid_input"] = dict(previous, id=secrets.token_hex(16))
         self._set(job, "queued")
         self._pump(following)
+
+    @staticmethod
+    def _combine(messages):
+        return dict(text="\n\n".join(w["text"] for w in messages),
+                    attachments=[a for w in messages for a in w["attachments"]],
+                    pictures=[pic for w in messages for pic in w.get("pictures", ())],
+                    reply_tickets=[key for w in messages for key in w.get("reply_tickets", ())])
 
     def _send_waiting(self, job: dict, following: str | None = None):
         first = job["waiting"][0]
@@ -611,14 +704,25 @@ class Jobs:
         waiting = same if same == job["waiting"] else job["waiting"][:next(i for i, w in enumerate(job["waiting"]) if w not in same)]
         job["waiting"] = job["waiting"][len(waiting):]  # words of someone else go separately, after these
         text, attached = "\n\n".join(w["text"] for w in waiting), [a for w in waiting for a in w["attachments"]]
+        pictures = [picture for w in waiting for picture in w.get("pictures", [])]
+        tickets = [w["ticket"] for w in waiting if w.get("ticket")]
         if job["turns"]:
+            # Preserve each original input only while a multi-message upload
+            # has not started. Withdrawing one must leave other edits intact.
+            batch = None
+            if (attached or pictures) and len(waiting)>1 and not job.get("lead"):
+                batch = [dict(text=w["text"], attachments=w["attachments"], pictures=w.get("pictures", []),
+                              reply_tickets=[w["ticket"]] if w.get("ticket") else []) for w in waiting]
             self._queue(job, text, attached, following=following, by=first.get("by", "person"),
-                        pictures=[picture for w in waiting for picture in w.get("pictures",[])],
-                        reply_tickets=[w["ticket"] for w in waiting if w.get("ticket")],
+                        pictures=pictures, reply_tickets=tickets, batch=batch,
                         review=any(w.get("review") for w in waiting))
         else:  # stopped before it ever began, so this belongs to the first message
             job["text"] = job["prompt"] = f"{job['text']}\n\n{text}"
             job["attachments"] = job.get("attachments", []) + attached
+            if pictures:
+                job.setdefault("pictures", []).extend(pictures)
+            if tickets:
+                job.setdefault("reply_tickets", []).extend(tickets)
             self._begin(job)
 
     def _pump(self, following: str | None = None):
@@ -703,6 +807,31 @@ class Jobs:
 
     # ---- one step of an agent
 
+    @staticmethod
+    def _input_parts(job):
+        """Select text and pictures together. Preserve original turn numbers for withdrawal."""
+        lead = (job.get("lead") or {}).get("agent")
+        entries = [(n, t) for n, t in enumerate(job["turns"], 1) if not t.get("withdrawn")]
+        given = [(n, t) for n, t in entries if n < len(job["turns"])
+                 and t.get("started") and not Jobs._lost_turn(t, lead)]
+        if not job.get("session_id") and (job.get("copy_of") or not any(
+                t.get("answer") or t.get("said") for _, t in given)):
+            given = []  # nothing it was told has survived
+        last = given[-1][0] if given else 0
+        return [t for _, t in entries], [t for _, t in given], [(n, t) for n, t in entries if n > last]
+
+    @staticmethod
+    def _unsent_media(job):
+        if job.get("lead"):
+            return [(len(job["turns"]), job["turns"][-1])]
+        inputs = []
+        for n,t in Jobs._input_parts(job)[2]:
+            if parts := t.get("_pending_inputs"):
+                inputs.extend((n,dict(part,_part=i)) for i,part in enumerate(parts))
+            else:
+                inputs.append((n,t))
+        return inputs
+
     def _begin_step(self, job: dict):
         inbox = self._inbox(job)
         copy_of = None if job["session_id"] else job.get("copy_of")
@@ -713,13 +842,35 @@ class Jobs:
                                   inbox=inbox if inbox.exists() else None, copy_of=copy_of)
             if "--model" in command.args[:-1]:
                 job["turns"][-1]["requested_model"] = command.args[command.args.index("--model")+1]
-            if getattr(command,"control",None):
-                job["turns"][-1]["control"]=command.control
-                from .live_worker import prepared_input
-                command.stdin=prepared_input(command.stdin,cwd,inbox,job["turns"][-1])
+            if getattr(command,"control",None) or job["turns"][-1].get("invalid_input"):
+                if getattr(command,"control",None):
+                    job["turns"][-1]["control"]=command.control
+                from .live_worker import InvalidAttachment, prepared_input
+                try:
+                    job["turns"][-1].pop("invalid_input", None)
+                    prepared = prepared_input(command.stdin, cwd, inbox, self._unsent_media(job))
+                    if getattr(command,"control",None):
+                        command.stdin = prepared
+                except InvalidAttachment as error:
+                    source = job["turns"][error.number - 1]
+                    if self._can_withdraw_input(job, error.number - 1):
+                        job["turns"][-1]["invalid_input"] = dict(
+                            turn=error.number, name=error.name, id=secrets.token_hex(16))
+                        if batch := source.get("_pending_inputs"):
+                            part = batch[error.part]
+                            names = [a["name"] for a in part["attachments"]] + [Path(p).name for p,_ in part["pictures"]]
+                            job["turns"][-1]["invalid_input"].update(
+                                part=error.part,count=len(batch),text=part["text"],names=names)
+                    elif not job.get("lead"):
+                        # Never offer to withdraw a launched turn or the original request.
+                        job["turns"][-1]["recover_text"] = "\n\n".join(
+                            t["text"] for _,t in self._unsent_media(job) if not t.get("retry"))
+                        raise ValueError(f"{error}请恢复原文件后再试，或复制文字并新建任务，重新选择附件。") from error
+                    raise
             self._log(job, "in").write_bytes(command.stdin.encode("utf-8", "replace"))
             with open(self._log(job, "in"), "rb") as fin, open(self._log(job, "out"), "wb") as out, \
                     open(self._log(job, "err"), "wb") as err:
+                launched = time.time()  # a fast worker can write a rollout before Popen returns
                 proc = subprocess.Popen(command.args, cwd=cwd, stdin=fin, stdout=out, stderr=err,
                                         env={**agents.child_env(), "WORKBENCH_JOB": job["id"], "WORKBENCH_AGENT": job["agent"]},
                                         creationflags=agents.NO_WINDOW)
@@ -736,7 +887,14 @@ class Jobs:
                 self._log(job, "pid").write_text(json.dumps([proc.pid, born]), encoding="utf-8")
             except OSError:
                 pass  # job.json has it too
-        job["turns"][-1]["started"] = time.time()
+        if not job.get("lead"):
+            selected = self._unsent_media(job)
+            tickets = [key for _,t in selected for key in t.get("reply_tickets", ())]
+            if tickets:
+                job["turns"][-1]["reply_tickets"] = list(dict.fromkeys(tickets))
+            for n,_ in selected:
+                job["turns"][n-1].pop("_pending_inputs", None)
+        job["turns"][-1]["started"] = launched
         job.update(pid=proc.pid, pid_started=born)
         self._set(job, "running")
         self._thread(self._watch, job, proc)
@@ -746,13 +904,10 @@ class Jobs:
         return lead and turn.get("outcome")=="failed" and not turn.get("activity") and not turn.get("answer")
 
     def _prompt(self, job: dict, inbox: Path, copy_of: str | None) -> str:
-        turns, outbox = job["turns"], self._outbox(job)
+        turns, given, selected = self._input_parts(job)
+        fresh = [t for _, t in selected]
+        outbox = self._outbox(job)
         lead = (job.get("lead") or {}).get("agent")
-        # a round that broke off before the worker did anything may never have reached it, so its message goes out again
-        given = [t for t in turns[:-1] if t.get("started") and not self._lost_turn(t,lead)]
-        if not job["session_id"] and (copy_of or not any(t.get("answer") or t.get("said") for t in given)):
-            given = []  # nothing it was told has survived
-        fresh = turns[turns.index(given[-1]) + 1:] if given else turns  # what the agent hasn't been told yet
         words = "\n\n".join(agents.directed_words(t, lead) if lead else t["text"] for t in fresh if not t.get("retry"))
         attached = [inbox / a["name"] for t in fresh for a in t.get("attachments", [])]
         if lead and not given:

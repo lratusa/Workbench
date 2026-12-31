@@ -2,6 +2,7 @@ import { $, el, size } from "./dom.js";
 import { markdown, plain } from "./markdown.js";
 import { AGENTS } from "./pair.js";
 import { inputIssue } from "./native.js";
+import { saveAction, view } from "./viewer.js";
 
 const caption=s=>s.project+" · "+(s.agent==="gemini"?"agy":AGENTS[s.agent]||s.agent)+" · #"+s.key.slice(-6);
 const button=(text,onclick,id="",className="")=>el("button",{type:"button",textContent:text,onclick,id,className});
@@ -423,15 +424,19 @@ export function tools({api,active,perform,remember,stored,error,compose,question
   }
 
   function download(s,file,managed=false){
-    const url="api/"+(managed?"jobs/"+s.job_id:"pc/"+s.key)+(file.picture?"/pictures/":"/files/")+encodeURIComponent(managed?file.name:file.id);
-    const photo=managed?file.view&&/\.(png|gif|webp|jpe?g)$/i.test(file.name):file.image;
-    const thumbnail=managed?"api/jobs/"+s.job_id+"/preview/"+encodeURIComponent(file.name)+"?thumb=1":url+"?thumb=1";
-    return el("div",{className:"tool-file"},
-      photo?el("a",{href:url+"?view=true",target:"_blank",rel:"noopener"},
-              el("img",{src:thumbnail,alt:"预览 "+file.name,loading:"lazy"})):
-              el("span",{className:"file-ext",textContent:(file.name.split(".").pop()||"FILE").slice(0,4).toUpperCase()}),
-      el("div",{},el("strong",{textContent:file.name}),hint(size(file.size))),
-      el("a",{href:url,download:file.name,className:"desk-link",textContent:"下载"}));
+    const path=managed?file.name.split("/").map(encodeURIComponent).join("/"):encodeURIComponent(file.id);
+    const base=managed?"api/jobs/"+s.job_id:"api/pc/"+s.key;
+    const url=base+(file.picture?"/pictures/":"/files/")+path;
+    const photo=managed?file.view==="image":file.image;
+    const preview=managed?base+"/preview/"+path:url;
+    const info={name:file.name.split("/").pop(),size:file.size,url,preview,
+      view:managed?file.view:photo?"image":null};
+    const icon=photo?el("img",{src:preview+"?thumb=1",alt:"",loading:"lazy"}):
+      el("span",{className:"file-ext",textContent:(file.name.split(".").pop()||"FILE").slice(0,4).toUpperCase()});
+    const label=el("span",{},el("strong",{textContent:file.name}),el("small",{textContent:size(file.size)}));
+    const open=info.view?el("button",{type:"button",className:"file-open",ariaLabel:"预览 "+file.name,
+      onclick:()=>view(info)},icon,label):el("div",{className:"file-open"},icon,label);
+    return el("div",{className:"tool-file"},open,saveAction(info,"desk-link file-save","保存"));
   }
   function openFiles(){
     const s=session;
@@ -545,7 +550,7 @@ export function tools({api,active,perform,remember,stored,error,compose,question
     if(!s?.can_terminal || frozen)return;
     const g=show("pad","原终端",s);
     const here=()=>isCurrent(s,g);
-    let frame=null,sending=false,serial=0,timer=0,previous="",paused=false;
+    let frame=null,sending=false,serial=0,timer=0,previous="",paused=false,follow=null;
     const screen=el("div",{id:"pad-screen",tabIndex:0});
     screen.setAttribute("aria-label","电脑当前终端画面");
     const status=el("span",{id:"pad-state",textContent:"正在读取…"});
@@ -553,9 +558,9 @@ export function tools({api,active,perform,remember,stored,error,compose,question
     screen.classList.add("wrap");wrap.textContent="原宽";
     const pause=button("暂停刷新",()=>{
       paused=!paused;pause.textContent=paused?"继续刷新":"暂停刷新";
-      if(!paused)sync();else {clearTimeout(timer);status.textContent="画面已暂停";}
+      if(!paused)sync();else if(!follow){clearTimeout(timer);status.textContent="已暂停刷新";}
     },"","desk-link");
-    const refresh=button("刷新",()=>sync(),"","desk-link");
+    const refresh=button("刷新",()=>sync(true),"","desk-link");
     const field=el("input",{id:"pad-text",type:"text",placeholder:"输入到当前终端，回车另按",maxLength:1500,autocomplete:"off",spellcheck:false});
     if(prepared){field.value=prepared;tell("答案已带入，请核对终端画面。尚未输入或提交。");}
     field.setAttribute("autocapitalize","off");
@@ -567,7 +572,10 @@ export function tools({api,active,perform,remember,stored,error,compose,question
       keys.push(node);return node;
     }
     const answer=key("打开待答问题  ⇧ ←","shift_left","pad-answer");
-    answer.hidden=true;
+    const prompt=key("回到输入框  ⇧ →","shift_right","pad-prompt");
+    const now=key("立即发送排队消息","claude_send_now","pad-now");
+    let requested=false;
+    answer.hidden=prompt.hidden=now.hidden=true;
     const type=key("输入","type","pad-type");
     const nav=el("div",{className:"pad-keys"},
          key("Esc","escape"),key("↑","up"),key("Tab","tab"),key("回车 ↵","enter"),
@@ -582,12 +590,13 @@ export function tools({api,active,perform,remember,stored,error,compose,question
       enable();field.focus();
     },"pad-attach","desk-link");
     fill.hidden=!batch;
-    content.append(el("div",{className:"pad-top"},status,wrap,pause,refresh),screen,answer,nav,
+    content.append(el("div",{className:"pad-top"},status,wrap,pause,refresh),screen,answer,prompt,now,nav,
        el("div",{className:"pad-write"},field,type),fill,more,
        hint(s.agent==="codex"?"这里显示当前画面。之前的问题请回「提醒」查看。只有终端提供选项时，用方向键选择，回车确认。":
                                "所有按键只发给当前 CLI。文字输入后请查看回显，再按回车提交。"));
     const enable=()=>{
-      for(const btn of keys)btn.disabled=sending||frozen||!frame||frame.pending||(btn===type&&!field.value);
+      for(const btn of keys)btn.disabled=sending||frozen||!frame||frame.pending||(btn===type&&!field.value)
+        ||(btn===now&&(!!field.value||requested));
       field.readOnly=sending;
     };
     field.oninput=enable;
@@ -595,26 +604,47 @@ export function tools({api,active,perform,remember,stored,error,compose,question
     function paint(data){
       const sig=JSON.stringify([data.rows,data.highlights,data.cursor]);
       if(previous===sig)return;
-      const bottom=!previous || screen.scrollHeight-screen.clientHeight-screen.scrollTop<35;
+      const reveal=data.answering&&(!previous||follow?.kind==="question");
+      const bottom=!previous||reveal||screen.scrollHeight-screen.clientHeight-screen.scrollTop<35;
       previous=sig;
       const rows=data.rows.slice();
       while(rows.length>data.cursor[1]+1&&!rows.at(-1)?.trim())rows.pop();
       const cut=rows.findIndex(x=>x.trim());
+      let choice=null;
       const frag=document.createDocumentFragment();
       rows.forEach((row,i)=>{
         if(i<cut && i<data.cursor[1])return;
         const selected=data.highlights?.includes(i)||/^\s*[›❯▶▸]/.test(row);
         const line=el("div",{textContent:row||" ",className:(selected?"choice ":"")+(data.cursor[1]===i?"cursor":"")});
+        if(reveal&&/^\s*[›❯▶▸]/.test(row))choice=line;
         frag.append(line);
       });
       screen.replaceChildren(frag);
       if(bottom)screen.scrollTop=screen.scrollHeight;
+      if(reveal){
+        // Keep the page still. Reveal only the terminal's active choice,
+        // even if the phone was reading older output when it asked to open.
+        screen.scrollLeft=0;
+        if(choice){
+          const item=choice.getBoundingClientRect(),box=screen.getBoundingClientRect();
+          if(item.top<box.top||item.bottom>box.bottom)
+            screen.scrollTop+=item.top-box.top-Math.max(0,(box.height-item.height)/2);
+        }
+      }
+    }
+    function echoes(data,text){
+      // Count new occurrences near the cursor, not matches in chat history.
+      const y=data.cursor[1],span=Math.ceil(2*text.length/data.columns);
+      return data.rows.slice(Math.max(0,y-span),y+1).join("").replace(/\s/g,"").split(text).length-1;
     }
     function plan(){
       clearTimeout(timer);
-      if(!paused&&here()&&!sending&&!document.hidden)timer=setTimeout(sync,frame?1000:2400);
+      if(here()&&!sending&&!document.hidden){
+        if(follow)timer=setTimeout(sync,280);
+        else if(!paused)timer=setTimeout(sync,frame?1000:2400);
+      }
     }
-    async function sync(){
+    async function sync(manual=false){
       if(!here()||sending||document.hidden)return;
       const request=++serial;
       clearTimeout(timer);
@@ -624,12 +654,34 @@ export function tools({api,active,perform,remember,stored,error,compose,question
         if(data.version!==s.version || !Array.isArray(data.rows) || !data.frame)throw new Error("目标已变化，请重新打开会话。");
         frame=data;paint(data);
         answer.hidden=s.agent!=="codex"||!data.question||!!data.answering;
+        prompt.hidden=s.agent!=="codex"||!data.can_return_to_prompt;
+        if(manual===true||(!data.pending&&!data.can_send_queued))requested=false;
+        now.hidden=s.agent!=="claude"||!data.can_send_queued||requested;
         answer.classList.toggle("highlight",!answer.hidden);
-        status.textContent=paused?"已暂停":frame.pending?"电脑正在输入":data.answering?"正在答题":data.question?"有待答问题":"已连接";
+        // Bounded reads only. Never replay a key, even if the first redraw
+        // is incomplete or the user paused periodic refresh.
+        if(follow){
+          const reading=follow.kind==="question";
+          // A key can be consumed before the TUI repaints. Keep keys usable
+          // between reads, but collect more than the first, possibly stale frame.
+          const fastKey=follow.kind==="key";
+          const shown=!data.pending&&(reading
+            ? data.answer_ready
+            : fastKey ? ++follow.reads>=3
+            : echoes(data,follow.echo)>follow.before&&(follow.echo.length>3||++follow.reads>=2));
+          if(shown)follow=null;
+          else if(performance.now()>=follow.until){
+            if(reading&&!data.answering)tell("已按 ⇧ ←，还没看到题目。请刷新并核对终端。");
+            if(follow.kind==="echo")tell("已输入，暂未看到完整回显。请刷新核对，避免重复输入。");
+            follow=null;
+          }else if(!fastKey)frame=null;
+        }
+        status.textContent=follow?(follow.kind==="question"?"正在打开问题…":"等待回显…"):
+          data.pending?"暂不可输入，请刷新":data.answering?"正在答题":paused?"已暂停刷新":data.question?"有待答问题":"已连接";
         if(message.dataset.network==="1"){tell("");delete message.dataset.network;}
       }catch(e){
         if(!here()||request!==serial)return;
-        frame=null;previous="";screen.replaceChildren();answer.hidden=true;
+        frame=null;follow=null;previous="";screen.replaceChildren();answer.hidden=prompt.hidden=now.hidden=true;
         status.textContent="未连接";tell(e.message,true);message.dataset.network="1";
       }finally{
         if(here()&&request===serial){enable();plan();}
@@ -638,18 +690,34 @@ export function tools({api,active,perform,remember,stored,error,compose,question
     async function press(code){
       if(!here()||!frame||frozen||frame.pending||sending)return;
       if(code==="ctrl_c"&&!confirm("向 "+caption(s)+" 发送 Ctrl+C？这可能停止任务或退出 CLI。"))return;
+      if(code==="claude_send_now"&&(s.agent!=="claude"||!frame.can_send_queued||requested||field.value||
+        !confirm(caption(s)+" 将立即处理已排队的消息，可能打断当前工作。继续吗？")))return;
       const text=code==="type"?field.value:"";
       if(code==="type"&&!text)return;
-      const token=frame.frame;
-      ++serial;sending=true;clearTimeout(timer);enable();tell("");
+      const token=frame.frame,opening=code==="shift_left"&&frame.question&&s.agent==="codex";
+      const echo=text.replace(/\s/g,""),before=echo?echoes(frame,echo):0;
+      ++serial;follow=null;sending=true;clearTimeout(timer);enable();tell("");
       try{
         const out=await perform(s,"key",{key:code,frame:token,...(text?{text}:{})});
         if(!here())return;
+        if(code==="enter"&&out?.status==="pressed")tell("已按回车，请核对终端。");
         if(out?.status==="typed"){
           field.value="";tell("已输入。请检查回显，再按回车。");
+          if(paused)follow={kind:echo?"echo":"key",echo,before,reads:0,until:performance.now()+2600};
           if(batch&&text.includes(batch.bundle)){attach(s,null);fill.hidden=true;}
+        }else if(code==="claude_send_now"&&out?.status==="pressed"){
+          requested=now.hidden=true;
+          tell("已按立即发送快捷键。若还有排队消息，点「刷新」核对。");
+          if(paused)follow={kind:"key",reads:0,until:performance.now()+2600};
+        }else if(opening&&out?.status==="pressed"){
+          follow={kind:"question",until:performance.now()+2600};
+          status.textContent="正在打开问题…";
+        }else if(paused&&out?.status==="pressed"){
+          follow={kind:"key",reads:0,until:performance.now()+2600};
         }else if(!out)tell("按键未确认，请先核对终端。",true);
-      }catch(e){if(here())tell(e.message,true);}
+      }catch(e){
+        if(here())tell(e.message+(text&&e.status===409?" 文字已保留。":""),true);
+      }
       finally{
         if(here()){
           frame=null;sending=false;enable();
@@ -659,7 +727,7 @@ export function tools({api,active,perform,remember,stored,error,compose,question
     }
     function visibility(){
       if(document.hidden){
-        clearTimeout(timer);frame=null;previous="";screen.replaceChildren();++serial;enable();
+        clearTimeout(timer);frame=null;follow=null;previous="";screen.replaceChildren();++serial;enable();
       }else if(here())sync();
     }
     clean=()=>{clearTimeout(timer);++serial;document.removeEventListener("visibilitychange",visibility);};

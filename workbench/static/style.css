@@ -128,13 +128,26 @@ button.act { border: 0; min-width: 2.75rem; }
 
 /* ---- the viewer */
 #viewer { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--ground); color: var(--ink); }
-#viewer[open] { display: flex; flex-direction: column; }
-#viewer header { flex: none; display: flex; align-items: center; gap: .75rem; padding: env(safe-area-inset-top) max(.75rem, env(safe-area-inset-right)) 0 max(.75rem, env(safe-area-inset-left)); border-bottom: 1px solid var(--line); }
+#viewer[open] { display: flex; flex-direction: column; overflow: hidden; }
+#viewer header .act { min-height: 2.75rem; flex: none; text-decoration: none; font-weight: 600; }
+#viewer .viewer-back { font-size: 1.06rem; }
+#viewer .save-hint { margin-block: 0 .75rem; font-size: .875rem; color: var(--soft); }
+#viewer .download-help { margin-bottom: 1rem; }
+#viewer .download-help button { color: var(--accent); font-weight: 600; background: var(--sheet); }
+#viewer .download-help p { font-size: .875rem; margin: .5rem 0; }
+#viewer .sheets { overscroll-behavior: contain; }
+@media (max-width: 380px) { #viewer[open] header { gap: .35rem; } }
+#viewer header {
+  position: relative; z-index: 1; background: var(--ground); border-bottom: 1px solid var(--line);
+  flex: none; display: flex; align-items: center; gap: .75rem;
+  padding: calc(.25rem + env(safe-area-inset-top)) max(.75rem, env(safe-area-inset-right)) .25rem max(.75rem, env(safe-area-inset-left));
+}
 #viewer header strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 #viewer > .error { padding: 0 1rem; }
 .sheets { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; padding: .75rem .75rem calc(.75rem + env(safe-area-inset-bottom)); }
 .sheets > * { max-width: 56rem; margin-inline: auto; }
-.sheets img.sheet { display: block; width: 100%; min-height: 8rem; margin-bottom: .75rem; background: var(--sheet); cursor: zoom-in; }
+.sheets img.sheet { display: block; width: 100%; height: auto; object-fit: contain; margin-bottom: .75rem; background: var(--sheet); cursor: zoom-in; }
+.sheets img.sheet[loading="lazy"] { min-height: 8rem; }
 .sheets.large img.sheet { width: 250%; max-width: none; cursor: zoom-out; }
 .sheets video { display: block; width: 100%; max-height: 100%; }
 .sheets audio { display: block; width: 100%; }

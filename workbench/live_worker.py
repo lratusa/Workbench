@@ -31,28 +31,39 @@ def mobile_command(agent, **kw):
     return agents.Command(args,kw["prompt"],control=control)
 
 
-def prepared_input(text,cwd,inbox,turn):
+class InvalidAttachment(ValueError):
+    def __init__(self, number, name, part=None):
+        super().__init__(f"第 {number} 条记录中的图片或附件「{name}」已变化或不可读取。")
+        self.number, self.name, self.part = number, name, part
+
+
+def prepared_input(text,cwd,inbox,turns):
     """Use only files explicitly selected by the owner. Never interpret paths in prompt text."""
     from workbench.exchange import plain,stamp,image_type
     paths=[]
-    def include(path,expected=None):
+    def include(path,expected=None,size_hint=None):
         if not plain(path.parent) or path.resolve(strict=True)!=path:
             raise ValueError("图片路径已变化。")
         tag,size=stamp(path)
-        if expected and tag!=expected:
+        if (expected and tag!=expected) or (size_hint is not None and size!=size_hint):
             raise ValueError("已排队的图片被修改。")
         if size<=20*1024*1024 and image_type(path,tag) in ("image/jpeg","image/png","image/webp"):
             paths.append(str(path))
-    for item in turn.get("attachments",[]):
-        path=inbox/item["name"]
-        if path.parent==inbox and path.name==item["name"]:
-            include(path)
-    for name,expected in turn.get("pictures",[]):
-        path=Path(name)
-        if (path.parent.parent!=cwd/".wb-inbox" or not re.fullmatch(r"[a-f0-9]{16}",path.parent.name)
-                or not plain(path.parent.parent)):
-            raise ValueError("排队图片与当前项目不一致。")
-        include(path,expected)
+    for number, turn in turns:
+        try:
+            for item in turn.get("attachments",[]):
+                path = inbox/item["name"]
+                if path.parent != inbox or path.name != item["name"]:
+                    raise ValueError()
+                include(path,item.get("_upload_version"),item.get("size"))
+            for name, expected in turn.get("pictures",[]):
+                path = Path(name)
+                if (path.parent.parent != cwd/".wb-inbox" or not re.fullmatch(r"[a-f0-9]{16}", path.parent.name)
+                        or not plain(path.parent.parent)):
+                    raise ValueError()
+                include(path, expected)
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise InvalidAttachment(number, path.name, turn.get("_part")) from exc
     return json.dumps({"text":text,"images":paths},ensure_ascii=False)
 
 

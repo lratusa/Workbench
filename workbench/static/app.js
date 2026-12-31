@@ -6,8 +6,8 @@ import { markdown, plain } from "./markdown.js";
 import * as notify from "./notify.js";
 import { AGENTS, drawChanges, drawLine, drawTalk, stage } from "./pair.js";
 import * as passkey from "./passkey.js";
-import { canShare, forgetShares, shareButton } from "./share.js";
-import { view } from "./viewer.js";
+import { canShare, forgetDetachedShares, LIMIT, forgetShares, shareButton, useFileSheet } from "./share.js";
+import { close as closeViewer, saveAction, view } from "./viewer.js";
 
 const JOB_STATES = {
   routing: ["选择项目中", "work"], needs_choice: ["等你处理", "need"], queued: ["排队中", ""],
@@ -161,32 +161,41 @@ function answer(j, t, i) {
 function turn(j, t, i, fold) {
   const last = i === j.turns.length - 1, live = last && j.state === "running";
   const parts = [el("div", { className: "asked", textContent: t.text }), attachedNames(t.attachments)];
+  if (t.picture_names?.length) parts.push(el("p", { className: "meta attached", textContent: "图片 · " + t.picture_names.join("、") }));
+  for (const removed of t.withdrawn_parts || []) {
+    parts.push(el("div", { className: "asked", textContent: removed.text }),
+      el("p", { className: "meta", textContent: "已撤回，不会发送。" + removed.names.join("、") }));
+  }
+  if (t.withdrawn) return [...parts, el("p", { className: "meta", textContent: "已撤回，不会发送。" })];
   if (live) parts.push(t.said ? markdown(t.said) : "", el("p", { className: "meta live", textContent: t.activity.at(-1) || "启动中…" }));
   else parts.push(answer(j, t, i));
   if (t.outcome === "redirected") parts.push(el("p", { className: "meta", textContent: "被后续消息中断。" }));
   if (t.outcome === "cancelled" || (!last && !t.outcome && !t.answer)) parts.push(el("p", { className: "meta", textContent: "任务中途停止。" }));
-  if (t.outcome === "failed" && !last) parts.push(el("p", { className: "meta", textContent: "本次执行失败。" }));
+  if (t.outcome === "failed" && !last) parts.push(el("p", { className: "meta", textContent: t.started == null ? "这次没有启动。" : "本次执行失败。" }));
   if (t.denied) parts.push(el("p", { className: "notice", textContent: t.denied + (t.denied === 1 ? " 个操作" : " 个操作") + "未通过工具的安全检查。" }));
   if (t.activity.length) parts.push(fold("a" + i, "执行记录 (" + t.activity.length + (t.activity.length === 40 ? "，最近" : "") + ")", el("ol", {}, ...t.activity.map((a) => el("li", { textContent: a })))));
   return parts;
 }
 
 function fileList(j) {
-  const say = (words) => { $("job-body").querySelector(".files-error").textContent = words; };
+  const say = (words) => {
+    const issue = $("job-body").querySelector(".files-error");
+    if (issue) issue.textContent = words;
+  };
   const since = j.turns.at(-1)?.started || 0, latest = j.files.filter((f) => f.time >= since), older = j.files.filter((f) => f.time < since);
   const address = (f, kind) => "api/jobs/" + j.id + "/" + kind + "/" + f.name.split("/").map(encodeURIComponent).join("/");
   const group = (title, files) => {
     if (!files.length) return "";
-    const list = files.map((f) => ({ name: f.name.split("/").pop(), size: f.size, url: address(f, "files"), preview: address(f, "preview"), view: f.view, key: f.name + f.size + f.time }));
+    const list = files.map((f) => ({ name: f.name.split("/").pop(), size: f.size, url: address(f, "files"), preview: address(f, "preview"), view: f.view, key: JSON.stringify([j.id, f.name, f.size, f.time]) }));
     const total = files.reduce((n, f) => n + f.size, 0);
     return el("section", {}, el("div", { className: "head" }, el("h2", { textContent: title }),
-      canShare && files.length > 1 && total < 100 * 1048576 && shareButton("all " + list.map((f) => f.key).join("|"), list, say, "全部分享 · " + files.length)),
+      canShare && files.length > 1 && total <= LIMIT && shareButton("all " + list.map((f) => f.key).join("|"), list, say, "全部分享 · " + files.length)),
       el("ul", { className: "files" }, ...files.map((f, i) => {
         const thumb = f.view === "image" && el("img", { src: list[i].preview + "?thumb=1&v=" + f.time, alt: "", loading: "lazy" });
         const label = [el("span", { className: "name" }, f.name, el("small", { textContent: size(f.size) }))];
         return el("li", {}, f.view ? el("button", { type: "button", className: "open", onclick: () => view(list[i]) }, thumb, ...label) : label[0],
-          el("a", { className: "act", href: list[i].url, download: list[i].name, textContent: "保存", ariaLabel: "保存 " + f.name }),
-          canShare && shareButton(list[i].key, [list[i]], say));
+          saveAction(list[i]),
+          !useFileSheet && canShare && list[i].size <= LIMIT && shareButton(list[i].key, [list[i]], say));
       })));
   };
   return [group(older.length ? "新文件" : "文件", latest), group(latest.length ? "之前的文件" : "文件", older), el("p", { className: "error files-error", role: "alert" })];
@@ -220,7 +229,69 @@ function drawPair(j, sessions) {
   };
   $("pair-head").replaceChildren(...drawLine(j, sessions));
   $("job-body").replaceChildren(...[drawTalk(j, { fold: keepOpen($("job-body")), attachedNames, pick }), ...(j.files.length ? fileList(j) : []), waitingList(j, BUSY.includes(j.state))].filter(Boolean));
+  forgetDetachedShares();
   drawChanges($("pair-changes"), j, round, { api, pick });
+}
+
+function launchNotice(j, fold) {
+  const bad = j.state === "failed" && j.turns.at(-1)?.invalid_input;
+  if (bad) {
+    const original = j.turns[bad.turn - 1];
+    const filenames = bad.names || [...original.attachments.map((f) => f.name), ...(original.picture_names || [])];
+    const which = bad.count > 1 ? "这 " + bad.count + " 条追加中的第 " + (bad.part + 1) + " 条" : "这条追加";
+    const issue = el("p", { className: "notice bad", role: "alert",
+      textContent: which + "没有发出。上次检查时，附件「" + bad.name + "」已变化或无法读取。" });
+    const undo = el("button", { type: "button", className: "withdraw-invalid", textContent: "撤回这条追加" });
+    undo.onclick = async () => {
+      if (here()[1] !== j.id || !confirm("撤回" + which + "的文字和 " + filenames.length + " 个附件？文件会保留，其他消息不会自动发送。")) return;
+      undo.disabled = true;
+      try {
+        await api("jobs/" + j.id + "/withdraw", { id: bad.id });
+        if (here()[1] === j.id) refresh();
+      } catch (err) {
+        if (here()[1] !== j.id) return;
+        issue.textContent = err.message;
+        undo.disabled = false;
+        if (err.status === 400 || err.status === 409) refresh();
+      }
+    };
+    const conflict = j.error.startsWith("项目保护 · ");
+    return el("section", {},
+      conflict && el("p", { className: "notice bad", textContent: j.error + "本次未重新检查附件。" }),
+      issue,
+      el("div", { className: "asked", textContent: bad.text ?? original.text }),
+      el("p", { className: "meta attached", textContent: "这条消息的附件 · " + filenames.join("、") }),
+      el("p", { textContent: "可以恢复原文件后重试，或撤回这条追加再重新填写。" }), undo);
+  }
+  // Only attempts that never started are carried into the next prompt.
+  let kept = 0;
+  for (let i = j.turns.length - 1; i >= 0 && j.turns[i].started == null; --i) {
+    if (j.turns[i].reply && !j.turns[i].retry && !j.turns[i].withdrawn) kept += j.turns[i].pending_count || 1;
+  }
+  const error = el("p", { className: "notice bad", textContent: j.error });
+  const recover = j.turns.at(-1)?.recover_text;
+  if (j.state === "failed" && recover) {
+    const copy = el("button", { type: "button", textContent: "复制本次请求的文字" });
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(recover); copy.textContent = "已复制，尚未发送"; }
+      catch { copy.textContent = "请展开下方文字，长按选择并复制"; }
+    };
+    return el("section", {}, error, copy, fold("recover-text", "查看可复制的文字", el("div", { className: "asked", textContent: recover })));
+  }
+  if (!kept || j.state !== "failed" || !j.error.startsWith("项目保护 · ")) return error;
+  const retry = $("again-form");
+  const label = retry?.querySelector("button")?.textContent;
+  if (!label) return error;
+  const reason = j.error.slice("项目保护 · ".length).split("。")[0];
+  return el("section", {},
+    el("p", { className: "notice", textContent: "上次检查时，" + reason + "。" }),
+    el("p", { textContent: "已保留 " + kept + " 条追加记录，无需重发。" }),
+    el("p", { textContent: "请先核对电脑上的会话。选 " + (AGENTS[j.agent] || "原工具") + "，点「" + label + "」。" +
+      (j.session_id ? "项目检查通过后会在原会话里一起发送。换工具会另开会话，图片可能需要重新选择。" :
+        "还没有可接续的会话。通过项目检查后会重新启动，并带上保留的文字。") }),
+    fold("last-block", "查看上次的拦截提示", error),
+    el("button", { type: "button", textContent: "查看重试选项 ↓",
+      onclick: () => retry.scrollIntoView({ block: "center" }) }));
 }
 
 function drawJob(j, sessions) {
@@ -232,7 +303,7 @@ function drawJob(j, sessions) {
   $("reply-text").placeholder = j.lead ? AGENTS[j.lead.agent] + " 也会看到。你的要求优先。" : "继续这条任务…";
   const busy = BUSY.includes(j.state), choosing = j.state === "needs_choice", stuck = j.state === "failed" || j.state === "cancelled";
   $("choose-form").hidden = !choosing;
-  $("again-form").hidden = !stuck;
+  $("again-form").hidden = !stuck || !!j.turns.at(-1)?.no_retry;
   $("reply-form").hidden = choosing;
   $("reply-form").querySelector(".primary").textContent = busy ? "本轮结束后发送" : "发送";
   $("send-now").hidden = j.state !== "running";
@@ -263,11 +334,12 @@ function drawJob(j, sessions) {
   if (earlier.length) parts.push(fold("earlier", "先前的记录 (" + earlier.length + ")", el("div", { className: "earlier" }, ...earlier.flatMap((t, i) => turn(j, t, i, fold)).filter(Boolean))));
   if (j.turns.length) parts.push(...turn(j, j.turns.at(-1), j.turns.length - 1, fold));
   if (choosing) parts.push(el("p", { className: "notice", textContent: j.error || "请选择项目。" + j.reason }));
-  else if (j.error) parts.push(el("p", { className: "notice bad", textContent: j.error }));
+  else if (j.error) parts.push(launchNotice(j, fold));
   if (j.files.length) parts.push(...fileList(j));
   parts.push(waitingList(j, busy));
   if (j.prompt !== j.text) parts.push(fold("p", "发给 " + (AGENTS[j.agent] || "工具"), el("pre", { textContent: j.prompt })));
   $("job-body").replaceChildren(...parts.filter(Boolean));
+  forgetDetachedShares();
 }
 
 /* ---- moving around */
@@ -286,7 +358,7 @@ function show(which) {
   machine.show(which);
   const tab = { job: "jobs", session: "pc", desk: "pc" }[which] || which;
   for (const a of document.querySelectorAll("[data-tab]")) a.toggleAttribute("aria-current", a.dataset.tab === tab);
-  if (which === "login") { ++asked; projectsLoaded=false; clearTimeout(timer); desk.lock(); offerUnlock(); }
+  if (which === "login") { ++asked; projectsLoaded=false; clearTimeout(timer); closeViewer(); forgetShares(); desk.lock(); offerUnlock(); }
   if (arriving) { offerSetup(); checkNews(); }
 }
 if (!location.hash) history.replaceState(null, "", "#/pc");
@@ -475,6 +547,7 @@ onSubmit($("passkey-form"), async () => { await setUpPasskey(); $("offer").hidde
 /* ---- writing */
 
 const locked = () => show("login");
+window.addEventListener("workbench-lock", locked);
 const newFiles = attacher($("new-form"), locked), replyFiles = attacher($("reply-form"), locked), continueFiles = attacher($("continue-form"), locked);
 
 /* What was typed but not sent survives leaving the page. */
@@ -559,6 +632,7 @@ $("logout").addEventListener("click", async () => {
 });
 
 function arrive() {
+  closeViewer();
   disarm();
   forgetShares();
   delete drawn.job;
