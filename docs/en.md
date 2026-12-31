@@ -1,6 +1,6 @@
 # Workbench
 
-Use a phone browser to follow the coding agents running on your Windows PC. Add a requirement to an active Codex turn, queue the next task, respond to a question or pick up a file. The **学习** (Learn) tab lets you ask Claude Code about a project and tap line references to inspect the source.
+Use a phone browser to follow the coding agents running on your Windows PC. Add a requirement to an active Codex turn, queue the next task, respond to a question or pick up a file. The **Learn** tab lets you ask Claude Code about a project and tap line references to inspect the source.
 
 [Watch a 66-second recording](https://github.com/lratusa/Workbench/releases/download/v0.1.0/workbench-demo.mp4) · [Chinese README](../README.md)
 
@@ -8,7 +8,7 @@ Use a phone browser to follow the coding agents running on your Windows PC. Add 
 
 ## Local quick start
 
-Use Windows 11 x64 with Git, [uv](https://docs.astral.sh/uv/getting-started/installation/) and a supported CLI already signed in. For the demo use Codex CLI. Learn and automatic routing require Claude Code. The primary interface is in Simplified Chinese. Model usage is billed to your accounts.
+Use Windows 11 x64 with Git, [uv](https://docs.astral.sh/uv/getting-started/installation/) and a supported CLI already signed in. For the demo use Codex CLI. Learn and automatic routing require Claude Code. The interface opens in English. Switch to 中文 on the sign-in page or in **Settings**. Model usage is billed to your accounts.
 
 ```powershell
 git clone https://github.com/lratusa/Workbench.git
@@ -20,9 +20,9 @@ uv run --locked python -m workbench run
 
 Open [the local app](http://127.0.0.1:18473). Sign in with the passcode stored at the private path printed during setup. The default project root contains only the examples. Use a fresh checkout because the sample task will edit its files.
 
-On **任务** (Tasks), select **周六羽毛球** and **Codex**. Ask it to fix `roster.py` so repeated registrations only count once and return both CSV files. In a second browser session open **PC 项目** and find the same running task. Send “Deduplicate by player ID. Keep both players named 小林.” using **立即插话**. If the turn has finished, send a follow-up instead. Six rows should become five, keeping IDs `021` and `057`. Open **学习** and ask why both players were kept. Tap a line reference to check the answer.
+On **Tasks**, select the sample project **周六羽毛球** (Saturday badminton) and **Codex**. Ask it to fix `roster.py` so repeated registrations only count once and return both CSV files. In a second browser session open **PC projects** and find the same running task. Send “Deduplicate by player ID. Keep both players named 小林.” using **Send now**. If the turn has finished, send a follow-up instead. Six rows should become five, keeping IDs `021` and `057`. Open **Learn** and ask why both players were kept. Tap a line reference to check the answer.
 
-The [recording](demo.md) uses fictional test data, a real Codex task and a real Claude Code answer. It was captured with two Chromium contexts connected to one local server, including a mobile viewport. Waiting is shortened. It does not measure performance over a cellular connection.
+The [recording](demo.md) shows the Chinese interface. It uses fictional test data, a real Codex task and a real Claude Code answer. It was captured with two Chromium contexts connected to one local server, including a mobile viewport. Waiting is shortened. It does not measure performance over a cellular connection.
 
 ## Connect a phone
 
@@ -35,6 +35,10 @@ uv run --locked python -m workbench run
 ```
 
 Use [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) with the same account on both devices. Open the full HTTPS name printed by setup on your phone and use the new passcode. A change of owner resets sign-ins. Keep the PC and server running.
+
+## Language
+
+Each browser remembers its own choice, and so does the PC window (use its **中文** or **English** button, or `:lang zh` and `:lang en` in the text console). Only Workbench's own labels change. Your drafts, messages, file names and terminal output stay as they are. New Learn answers follow the selected language, including in an existing conversation. Earlier answers are not translated. To get a learning map in the other language, choose **Update the learning map**.
 
 ## Your projects and data
 

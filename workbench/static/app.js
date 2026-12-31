@@ -1,3 +1,5 @@
+import { ui, onLanguageChange } from "./locale.js";
+import { feedback, refreshIssue, showIssue, conflictReason } from "./feedback.js";
 import { projectDesk } from "./pc.js";
 import { machineStatus } from "./status.js";
 import { attacher } from "./attach.js";
@@ -10,12 +12,12 @@ import { canShare, forgetDetachedShares, LIMIT, forgetShares, shareButton, useFi
 import { close as closeViewer, saveAction, view } from "./viewer.js";
 
 const JOB_STATES = {
-  routing: ["选择项目中", "work"], needs_choice: ["等你处理", "need"], queued: ["排队中", ""],
-  running: ["运行中", "work"], done: ["已完成", "good"], failed: ["失败", "bad"], cancelled: ["已停止", ""],
+  get routing() { return [ui("Choosing project", "选择项目中"), "work"]; }, get needs_choice() { return [ui("Needs you", "等你处理"), "need"]; }, get queued() { return [ui("Queued", "排队中"), ""]; },
+  get running() { return [ui("Running", "运行中"), "work"]; }, get done() { return [ui("Done", "已完成"), "good"]; }, get failed() { return [ui("Failed", "失败"), "bad"]; }, get cancelled() { return [ui("Stopped", "已停止"), ""]; },
 };
 const PC_STATES = {
-  working: ["运行中", "work"], "等你处理": ["等你处理", "need"], idle: ["空闲", ""], open: ["Open", ""],
-  "暂无更新": ["暂无更新", "need"],
+  get working() { return [ui("Running", "运行中"), "work"]; }, get "needs you"() { return [ui("Needs you", "等你处理"), "need"]; }, get idle() { return [ui("Idle", "空闲"), ""]; }, get open() { return [ui("Open", "已打开"), ""]; },
+  get "gone quiet"() { return [ui("No recent updates", "暂无更新"), "need"]; },
 };
 const BUSY = ["routing", "queued", "running"];
 
@@ -31,7 +33,7 @@ async function api(path, body) {
     });
   } catch {
     $("offline").hidden = false;
-    throw new Error("连接不上电脑，请稍后再试。");
+    throw new Error(ui("Can’t reach the PC. Try again in a moment.", "连接不上电脑，请稍后再试。"));
   }
   const data = await res.json().catch(() => ({}));
   // 502 and the like come from Tailscale when the service on the PC is not running
@@ -46,7 +48,12 @@ async function api(path, body) {
   if (now) version = version || now;
   if (now && now !== version && body === undefined && !busyHere()) location.reload();
   if (res.status === 401 && path !== "login") show("login");
-  if (!res.ok) throw Object.assign(new Error(typeof data.detail === "string" ? data.detail : "Something went wrong (" + res.status + ")."), { status: res.status });
+  if (!res.ok) {
+    const status = res.status;
+    const detail = typeof data?.detail === "string" && data.detail.trim() ? data.detail : undefined;
+    const render = () => ui("Request failed (" + status + ").", "请求失败（" + status + "）。");
+    throw Object.assign(new Error(detail ? feedback(detail) : render()), { status, detail, render });
+  }
   return data;
 }
 /* Sends a message. If the phone is locked or changes network just after the tap, the PC may have it without us knowing.
@@ -66,11 +73,11 @@ const busyHere = () => desk.dirty() || [newFiles, replyFiles, continueFiles].som
 const stateTag = ([label, tone]) => el("span", { className: "state " + tone, textContent: label });
 function jobState(j, started) {
   const [label, tone] = JOB_STATES[j.state];
-  if (j.state === "routing" && j.copy_of) return stateTag(["正在复制会话", tone]);
+  if (j.state === "routing" && j.copy_of) return stateTag([ui("Copying session", "正在复制会话"), tone]);
   return stateTag([j.state === "running" && started ? label + " · " + span(Date.now() / 1000 - started) : label, tone]);
 }
 const attachedNames = (list) => !list?.length ? "" :
-  el("p", { className: "meta attached", textContent: "附件 · " + list.map((a) => a.name + " (" + size(a.size) + ")").join(", ") });
+  el("p", { className: "meta attached", textContent: ui("Attachments · ", "附件 · ") + list.map((a) => a.name + " (" + size(a.size) + ")").join(", ") });
 
 /* Redraw only when the data changed, so scrolling, selection and open sections survive polling. */
 function changed(key, data) {
@@ -97,13 +104,13 @@ function drawJobs(list, sessions) {
   if (!changed("jobs", [list, query, showAway, list.map((j) => j.lead && stage(j, sessions))])) return;
   const away = list.filter((j) => j.away).length, visible = list.filter((j) => query || showAway || !j.away);
   $("show-away").hidden = !away || !!query;
-  $("show-away").textContent = showAway ? "隐藏已归档任务" : "显示 " + away + " 条归档";
+  $("show-away").textContent = showAway ? ui("Hide archived tasks", "隐藏已归档任务") : ui("Show archived tasks (", "显示 ") + away + ui(")", " 条归档");
   $("no-jobs").hidden = visible.length > 0;
-  $("no-jobs").textContent = query ? "没有找到“" + query + "”." : "还没有任务。结果和文件会出现在这里。";
+  $("no-jobs").textContent = query ? ui("No matches for “", "没有找到“") + query + ui("”.", "”。") : ui("No tasks yet. Your results and files will appear here.", "还没有任务。结果和文件会出现在这里。");
   $("job-list").replaceChildren(...visible.map((j) => el("li", { className: j.unread ? "unread" : "" }, el("a", { className: "row", href: "#/job/" + j.id },
     el("span", { className: "top" }, j.lead ? stateTag(stage(j, sessions)) : jobState(j, j.started), el("span", { className: "when", textContent: ago(j.updated) })),
-    el("strong", { textContent: j.title }, j.unread && el("span", { className: "unseen", textContent: "（新）" })),
-    el("span", { className: "now", textContent: [j.project, j.lead ? AGENTS[j.lead.agent] + " 指挥 " + AGENTS[j.agent] : AGENTS[j.agent], j.lead && "轮次 " + j.rounds, j.away && "已归档"].filter(Boolean).join(" · ") }),
+    el("strong", { textContent: j.title }, j.unread && el("span", { className: "unseen", textContent: ui(" (new)", "（新）") })),
+    el("span", { className: "now", textContent: [j.project, j.lead ? AGENTS[j.lead.agent] + ui(" directs ", " 指挥 ") + AGENTS[j.agent] : AGENTS[j.agent], j.lead && ui("Turn ", "轮次 ") + j.rounds, j.away && ui("Archived", "已归档")].filter(Boolean).join(" · ") }),
     j.state === "running" && j.now ? el("span", { className: "now", textContent: j.now }) : "",
   ))));
 }
@@ -126,11 +133,11 @@ function drawSession(s) {
   if (!changed("session", s)) return;
   $("session-body").replaceChildren(
     el("h1", { textContent: s.title }),
-    el("a", { className:"desk-link", href:"#/desk/"+s.agent+"-"+s.id, textContent:"查看电脑原会话 ›" }),
+    el("a", { className:"desk-link", href:"#/desk/"+s.agent+"-"+s.id, textContent:ui("Open original PC session ›", "查看电脑原会话 ›") }),
     el("p", { className: "meta" }, stateTag(PC_STATES[s.status] || [s.status, ""]), " · " + [AGENTS[s.agent], ago(s.updated)].filter(Boolean).join(" · ")),
-    el("p", { className: "meta", textContent: s.path + (s.started ? " · opened " + ago(s.started) : "") }),
+    el("p", { className: "meta", textContent: s.path + (s.started ? ui(" · opened ", " · 打开于 ") + ago(s.started) : "") }),
     ...s.recent.map((m) => m.who === "user" ? el("div", { className: "asked", textContent: m.text }) : markdown(m.text)),
-    s.recent.length ? "" : el("p", { className: "hint", textContent: "No recent messages." }));
+    s.recent.length ? "" : el("p", { className: "hint", textContent: ui("No recent messages.", "暂无近期消息。") }));
 }
 
 const lessonUrl = (_port, path) => "/learn" + path;
@@ -147,33 +154,33 @@ function drawLessons(t) {
 function answer(j, t, i) {
   const words = t.answer || (t.outcome !== "done" && t.said) || "";
   if (!words) return "";
-  const copy = el("button", { type: "button", className: "act", textContent: "复制" });
+  const copy = el("button", { type: "button", className: "act", textContent: ui("Copy", "复制") });
   copy.addEventListener("click", async () => {
-    try { await navigator.clipboard.writeText(plain(words)); copy.textContent = "已复制"; } catch { copy.textContent = "未能复制"; }
-    setTimeout(() => { copy.textContent = "复制"; }, 2000);
+    try { await navigator.clipboard.writeText(plain(words)); copy.textContent = ui("Copied", "已复制"); } catch { copy.textContent = ui("Copy failed", "未能复制"); }
+    setTimeout(() => { copy.textContent = ui("Copy", "复制"); }, 2000);
   });
-  const send = navigator.share && el("button", { type: "button", className: "act", textContent: "分享", ariaLabel: "分享回答",
+  const send = navigator.share && el("button", { type: "button", className: "act", textContent: ui("Share", "分享"), ariaLabel: ui("Share answer", "分享回答"),
     onclick: () => navigator.share({ text: plain(words) }).catch(() => {}) });
-  return el("div", {}, !t.answer && el("p", { className: "meta", textContent: "最后一条消息" }), markdown(words),
+  return el("div", {}, !t.answer && el("p", { className: "meta", textContent: ui("Last message", "最后一条消息") }), markdown(words),
     el("p", { className: "acts" }, copy, send));
 }
 
 function turn(j, t, i, fold) {
   const last = i === j.turns.length - 1, live = last && j.state === "running";
   const parts = [el("div", { className: "asked", textContent: t.text }), attachedNames(t.attachments)];
-  if (t.picture_names?.length) parts.push(el("p", { className: "meta attached", textContent: "图片 · " + t.picture_names.join("、") }));
+  if (t.picture_names?.length) parts.push(el("p", { className: "meta attached", textContent: ui("Image · ", "图片 · ") + t.picture_names.join(ui(", ", "、")) }));
   for (const removed of t.withdrawn_parts || []) {
     parts.push(el("div", { className: "asked", textContent: removed.text }),
-      el("p", { className: "meta", textContent: "已撤回，不会发送。" + removed.names.join("、") }));
+      el("p", { className: "meta", textContent: ui("Withdrawn. This won’t be sent. ", "已撤回，不会发送。") + removed.names.join(ui(", ", "、")) }));
   }
-  if (t.withdrawn) return [...parts, el("p", { className: "meta", textContent: "已撤回，不会发送。" })];
-  if (live) parts.push(t.said ? markdown(t.said) : "", el("p", { className: "meta live", textContent: t.activity.at(-1) || "启动中…" }));
+  if (t.withdrawn) return [...parts, el("p", { className: "meta", textContent: ui("Withdrawn. This won’t be sent.", "已撤回，不会发送。") })];
+  if (live) parts.push(t.said ? markdown(t.said) : "", el("p", { className: "meta live", textContent: t.activity.at(-1) || ui("Starting…", "启动中…") }));
   else parts.push(answer(j, t, i));
-  if (t.outcome === "redirected") parts.push(el("p", { className: "meta", textContent: "被后续消息中断。" }));
-  if (t.outcome === "cancelled" || (!last && !t.outcome && !t.answer)) parts.push(el("p", { className: "meta", textContent: "任务中途停止。" }));
-  if (t.outcome === "failed" && !last) parts.push(el("p", { className: "meta", textContent: t.started == null ? "这次没有启动。" : "本次执行失败。" }));
-  if (t.denied) parts.push(el("p", { className: "notice", textContent: t.denied + (t.denied === 1 ? " 个操作" : " 个操作") + "未通过工具的安全检查。" }));
-  if (t.activity.length) parts.push(fold("a" + i, "执行记录 (" + t.activity.length + (t.activity.length === 40 ? "，最近" : "") + ")", el("ol", {}, ...t.activity.map((a) => el("li", { textContent: a })))));
+  if (t.outcome === "redirected") parts.push(el("p", { className: "meta", textContent: ui("Interrupted by your next message.", "被后续消息中断。") }));
+  if (t.outcome === "cancelled" || (!last && !t.outcome && !t.answer)) parts.push(el("p", { className: "meta", textContent: ui("This task stopped early.", "任务中途停止。") }));
+  if (t.outcome === "failed" && !last) parts.push(el("p", { className: "meta", textContent: t.started == null ? ui("This attempt didn’t start.", "这次没有启动。") : ui("This attempt failed.", "本次执行失败。") }));
+  if (t.denied) parts.push(el("p", { className: "notice", textContent: t.denied + (t.denied === 1 ? ui(" action", " 个操作") : ui(" actions", " 个操作")) + ui(" didn’t pass the tool’s safety checks.", "未通过工具的安全检查。") }));
+  if (t.activity.length) parts.push(fold("a" + i, (t.activity.length === 40 ? ui("Latest 40 steps", "最近 40 条记录") : ui("Steps (", "执行记录 (") + t.activity.length + ")"), el("ol", {}, ...t.activity.map((a) => el("li", { textContent: a })))));
   return parts;
 }
 
@@ -189,7 +196,7 @@ function fileList(j) {
     const list = files.map((f) => ({ name: f.name.split("/").pop(), size: f.size, url: address(f, "files"), preview: address(f, "preview"), view: f.view, key: JSON.stringify([j.id, f.name, f.size, f.time]) }));
     const total = files.reduce((n, f) => n + f.size, 0);
     return el("section", {}, el("div", { className: "head" }, el("h2", { textContent: title }),
-      canShare && files.length > 1 && total <= LIMIT && shareButton("all " + list.map((f) => f.key).join("|"), list, say, "全部分享 · " + files.length)),
+      canShare && files.length > 1 && total <= LIMIT && shareButton("all " + list.map((f) => f.key).join("|"), list, say, ui("Share all · ", "全部分享 · ") + files.length)),
       el("ul", { className: "files" }, ...files.map((f, i) => {
         const thumb = f.view === "image" && el("img", { src: list[i].preview + "?thumb=1&v=" + f.time, alt: "", loading: "lazy" });
         const label = [el("span", { className: "name" }, f.name, el("small", { textContent: size(f.size) }))];
@@ -198,7 +205,7 @@ function fileList(j) {
           !useFileSheet && canShare && list[i].size <= LIMIT && shareButton(list[i].key, [list[i]], say));
       })));
   };
-  return [group(older.length ? "新文件" : "文件", latest), group(latest.length ? "之前的文件" : "文件", older), el("p", { className: "error files-error", role: "alert" })];
+  return [group(older.length ? ui("New files", "新文件") : ui("Files", "文件"), latest), group(latest.length ? ui("Earlier files", "之前的文件") : ui("Files", "文件"), older), el("p", { className: "error files-error", role: "alert" })];
 }
 
 function waitingList(j, busy) {
@@ -211,13 +218,13 @@ function waitingList(j, busy) {
     refresh();
   } });
   return el("section", { className: "waiting" }, ...j.waiting.map((w) => el("div", {}, el("div", { className: "asked", textContent: w.text }), attachedNames(w.attachments),
-    el("p", { className: "acts" }, el("span", { className: "meta", textContent: busy ? "当前步骤结束后发送。" : "尚未发送。" }),
-      act("撤回", async () => {
+    el("p", { className: "acts" }, el("span", { className: "meta", textContent: busy ? ui("Will send when the current step finishes.", "当前步骤结束后发送。") : ui("Not sent yet.", "尚未发送。") }),
+      act(ui("Withdraw", "撤回"), async () => {
         const { text, attachments } = await api("jobs/" + j.id + "/withdraw", { id: w.id });
         replyFiles.restore(attachments);
         $("reply-text").value = [$("reply-text").value, text].filter(Boolean).join("\n\n");
         $("reply-text").dispatchEvent(new Event("input"));
-      })))), busy ? "" : act("立即发送", () => api("jobs/" + j.id + "/send", {})), problem);
+      })))), busy ? "" : act(ui("Send now", "立即发送"), () => api("jobs/" + j.id + "/send", {})), problem);
 }
 
 let round = 0; // whose changes are shown: one round, or 0 for everything since the start
@@ -238,12 +245,16 @@ function launchNotice(j, fold) {
   if (bad) {
     const original = j.turns[bad.turn - 1];
     const filenames = bad.names || [...original.attachments.map((f) => f.name), ...(original.picture_names || [])];
-    const which = bad.count > 1 ? "这 " + bad.count + " 条追加中的第 " + (bad.part + 1) + " 条" : "这条追加";
+    const which = bad.count > 1
+      ? ui("Follow-up " + (bad.part + 1) + " of " + bad.count, "这 " + bad.count + " 条追加中的第 " + (bad.part + 1) + " 条")
+      : ui("This follow-up", "这条追加");
     const issue = el("p", { className: "notice bad", role: "alert",
-      textContent: which + "没有发出。上次检查时，附件「" + bad.name + "」已变化或无法读取。" });
-    const undo = el("button", { type: "button", className: "withdraw-invalid", textContent: "撤回这条追加" });
+      textContent: which + ui(" was not sent. The attachment “", "没有发出。上次检查时，附件「") + bad.name + ui("” had changed or couldn’t be read at the last check.", "」已变化或无法读取。") });
+    const undo = el("button", { type: "button", className: "withdraw-invalid", textContent: ui("Withdraw this follow-up", "撤回这条追加") });
     undo.onclick = async () => {
-      if (here()[1] !== j.id || !confirm("撤回" + which + "的文字和 " + filenames.length + " 个附件？文件会保留，其他消息不会自动发送。")) return;
+      if (here()[1] !== j.id || !confirm(ui(
+        "Withdraw this follow-up and its attachments (" + filenames.length + ")? Files will stay on the PC. Other messages won’t be sent automatically.",
+        "撤回" + which + "的文字和 " + filenames.length + " 个附件？文件会保留，其他消息不会自动发送。"))) return;
       undo.disabled = true;
       try {
         await api("jobs/" + j.id + "/withdraw", { id: bad.id });
@@ -257,40 +268,40 @@ function launchNotice(j, fold) {
     };
     const conflict = j.error.startsWith("项目保护 · ");
     return el("section", {},
-      conflict && el("p", { className: "notice bad", textContent: j.error + "本次未重新检查附件。" }),
+      conflict && el("p", { className: "notice bad", textContent: feedback(j.error) + ui(" Attachments haven’t been checked again.", "本次未重新检查附件。") }),
       issue,
       el("div", { className: "asked", textContent: bad.text ?? original.text }),
-      el("p", { className: "meta attached", textContent: "这条消息的附件 · " + filenames.join("、") }),
-      el("p", { textContent: "可以恢复原文件后重试，或撤回这条追加再重新填写。" }), undo);
+      el("p", { className: "meta attached", textContent: ui("Attachments · ", "这条消息的附件 · ") + filenames.join(ui(", ", "、")) }),
+      el("p", { textContent: ui("Restore the original file and retry, or withdraw this follow-up and write it again.", "可以恢复原文件后重试，或撤回这条追加再重新填写。") }), undo);
   }
   // Only attempts that never started are carried into the next prompt.
   let kept = 0;
   for (let i = j.turns.length - 1; i >= 0 && j.turns[i].started == null; --i) {
     if (j.turns[i].reply && !j.turns[i].retry && !j.turns[i].withdrawn) kept += j.turns[i].pending_count || 1;
   }
-  const error = el("p", { className: "notice bad", textContent: j.error });
+  const error = el("p", { className: "notice bad", textContent: feedback(j.error) });
   const recover = j.turns.at(-1)?.recover_text;
   if (j.state === "failed" && recover) {
-    const copy = el("button", { type: "button", textContent: "复制本次请求的文字" });
+    const copy = el("button", { type: "button", textContent: ui("Copy request text", "复制本次请求的文字") });
     copy.onclick = async () => {
-      try { await navigator.clipboard.writeText(recover); copy.textContent = "已复制，尚未发送"; }
-      catch { copy.textContent = "请展开下方文字，长按选择并复制"; }
+      try { await navigator.clipboard.writeText(recover); copy.textContent = ui("Copied. Nothing sent.", "已复制，尚未发送"); }
+      catch { copy.textContent = ui("Expand the text below, then press and hold to copy.", "请展开下方文字，长按选择并复制"); }
     };
-    return el("section", {}, error, copy, fold("recover-text", "查看可复制的文字", el("div", { className: "asked", textContent: recover })));
+    return el("section", {}, error, copy, fold("recover-text", ui("View request text", "查看可复制的文字"), el("div", { className: "asked", textContent: recover })));
   }
   if (!kept || j.state !== "failed" || !j.error.startsWith("项目保护 · ")) return error;
   const retry = $("again-form");
   const label = retry?.querySelector("button")?.textContent;
   if (!label) return error;
-  const reason = j.error.slice("项目保护 · ".length).split("。")[0];
+  const reason = conflictReason(j.error.slice("项目保护 · ".length).split("。")[0]);
   return el("section", {},
-    el("p", { className: "notice", textContent: "上次检查时，" + reason + "。" }),
-    el("p", { textContent: "已保留 " + kept + " 条追加记录，无需重发。" }),
-    el("p", { textContent: "请先核对电脑上的会话。选 " + (AGENTS[j.agent] || "原工具") + "，点「" + label + "」。" +
-      (j.session_id ? "项目检查通过后会在原会话里一起发送。换工具会另开会话，图片可能需要重新选择。" :
-        "还没有可接续的会话。通过项目检查后会重新启动，并带上保留的文字。") }),
-    fold("last-block", "查看上次的拦截提示", error),
-    el("button", { type: "button", textContent: "查看重试选项 ↓",
+    el("p", { className: "notice", textContent: ui("At the last check, ", "上次检查时，") + reason + ui(". ", "。") }),
+    el("p", { textContent: ui("Saved follow-ups · ", "已保留 ") + kept + ui(". No need to resend.", " 条追加记录，无需重发。") }),
+    el("p", { textContent: ui("Check the PC session first. Choose ", "请先核对电脑上的会话。选 ") + (AGENTS[j.agent] || ui("the original tool", "原工具")) + ui(" and tap “", "，点「") + label + ui("”. ", "」。") +
+      (j.session_id ? ui("Once the project is available, the messages will go to the original session together. Changing tools starts a separate session. You may need to reattach images.", "项目检查通过后会在原会话里一起发送。换工具会另开会话，图片可能需要重新选择。") :
+        ui("There’s no session to resume yet. Workbench will start one with your saved text when the project is available.", "还没有可接续的会话。通过项目检查后会重新启动，并带上保留的文字。")) }),
+    fold("last-block", ui("View previous warning", "查看上次的拦截提示"), error),
+    el("button", { type: "button", textContent: ui("See retry options ↓", "查看重试选项 ↓"),
       onclick: () => retry.scrollIntoView({ block: "center" }) }));
 }
 
@@ -299,17 +310,17 @@ function drawJob(j, sessions) {
   $("job-desk").href = "#/desk/job-" + j.id;
   $("job").classList.toggle("pair", !!j.lead);
   $("pair-head").hidden = $("pair-changes").hidden = !j.lead;
-  $("reply-form").querySelector("label").textContent = j.lead ? "发给 " + AGENTS[j.agent] : "补充要求";
-  $("reply-text").placeholder = j.lead ? AGENTS[j.lead.agent] + " 也会看到。你的要求优先。" : "继续这条任务…";
+  $("reply-form").querySelector("label").textContent = j.lead ? ui("Send to ", "发给 ") + AGENTS[j.agent] : ui("Follow up", "补充要求");
+  $("reply-text").placeholder = j.lead ? AGENTS[j.lead.agent] + ui(" will also see this. Your instructions take priority.", " 也会看到。你的要求优先。") : ui("Continue this task…", "继续这条任务…");
   const busy = BUSY.includes(j.state), choosing = j.state === "needs_choice", stuck = j.state === "failed" || j.state === "cancelled";
   $("choose-form").hidden = !choosing;
   $("again-form").hidden = !stuck || !!j.turns.at(-1)?.no_retry;
   $("reply-form").hidden = choosing;
-  $("reply-form").querySelector(".primary").textContent = busy ? "本轮结束后发送" : "发送";
+  $("reply-form").querySelector(".primary").textContent = busy ? ui("Queue for next turn", "本轮结束后发送") : ui("Send", "发送");
   $("send-now").hidden = j.state !== "running";
   $("stop").hidden = !busy && !choosing;
   $("away").hidden = busy || choosing;
-  $("away").textContent = j.away ? "取消归档" : "归档";
+  $("away").textContent = j.away ? ui("Unarchive", "取消归档") : ui("Archive", "归档");
   $("away").onclick = async () => { await api("jobs/" + j.id + "/away", { away: !j.away }).catch(() => {}); j.away ? refresh() : location.hash = "#/"; };
   $("notify-offer").hidden = !busy || !offerNews;
   if (!changed("job", [j, j.lead && stage(j, sessions)])) return;
@@ -320,7 +331,7 @@ function drawJob(j, sessions) {
   }
   if (stuck && $("again-form").dataset.job !== j.id + j.updated) {
     $("again-form").dataset.job = j.id + j.updated;
-    $("again-agent").replaceChildren(...options([...(j.agent ? [] : [["", "自动"]]), ...Object.entries(AGENTS)]));
+    $("again-agent").replaceChildren(...options([...(j.agent ? [] : [["", ui("Auto", "自动")]]), ...Object.entries(AGENTS)]));
     $("again-agent").value = j.agent || "";
   }
   if (j.lead) return drawPair(j, sessions);
@@ -329,15 +340,15 @@ function drawJob(j, sessions) {
     el("h1", { textContent: j.title.split(/[。！？\n]/u)[0] || j.title }),
     el("p", { className: "meta" }, jobState(j, j.turns.at(-1)?.started), " · " + [j.project, AGENTS[j.agent], ago(j.updated)].filter(Boolean).join(" · ")),
   ];
-  if (j.source) parts.push(el("p", { className: "meta", textContent: "接着“" + j.source + "”的副本继续。" }));
+  if (j.source) parts.push(el("p", { className: "meta", textContent: ui("Continue in a copy of “", "接着“") + j.source + ui("”.", "”的副本继续。") }));
   if (!j.turns.length) parts.push(el("div", { className: "asked", textContent: j.text }), attachedNames(j.attachments));
-  if (earlier.length) parts.push(fold("earlier", "先前的记录 (" + earlier.length + ")", el("div", { className: "earlier" }, ...earlier.flatMap((t, i) => turn(j, t, i, fold)).filter(Boolean))));
+  if (earlier.length) parts.push(fold("earlier", ui("Earlier messages (", "先前的记录 (") + earlier.length + ")", el("div", { className: "earlier" }, ...earlier.flatMap((t, i) => turn(j, t, i, fold)).filter(Boolean))));
   if (j.turns.length) parts.push(...turn(j, j.turns.at(-1), j.turns.length - 1, fold));
-  if (choosing) parts.push(el("p", { className: "notice", textContent: j.error || "请选择项目。" + j.reason }));
+  if (choosing) parts.push(el("p", { className: "notice", textContent: feedback(j.error) || ui("Choose a project.", "请选择项目。") + j.reason }));
   else if (j.error) parts.push(launchNotice(j, fold));
   if (j.files.length) parts.push(...fileList(j));
   parts.push(waitingList(j, busy));
-  if (j.prompt !== j.text) parts.push(fold("p", "发给 " + (AGENTS[j.agent] || "工具"), el("pre", { textContent: j.prompt })));
+  if (j.prompt !== j.text) parts.push(fold("p", ui("Send to ", "发给 ") + (AGENTS[j.agent] || ui("Tool", "工具")), el("pre", { textContent: j.prompt })));
   $("job-body").replaceChildren(...parts.filter(Boolean));
   forgetDetachedShares();
 }
@@ -346,7 +357,7 @@ function drawJob(j, sessions) {
 
 const VIEWS = ["jobs", "pc", "desk", "session", "learn", "settings", "job"];
 const beginMonitor=view=>machine.begin(view,()=>{for(const id of VIEWS)$(id).hidden=true;});
-const handshake=el("p",{className:"page meta",role:"status",textContent:"正在连接工作台并核对登录…",hidden:true});
+const handshake=el("p",{className:"page meta",role:"status",textContent:ui("Connecting to Workbench and checking sign-in…", "正在连接工作台并核对登录…"),hidden:true});
 $("home").before(handshake);
 const handshakeTimer=setTimeout(()=>{handshake.hidden=false;},650);
 function show(which) {
@@ -358,7 +369,7 @@ function show(which) {
   machine.show(which);
   const tab = { job: "jobs", session: "pc", desk: "pc" }[which] || which;
   for (const a of document.querySelectorAll("[data-tab]")) a.toggleAttribute("aria-current", a.dataset.tab === tab);
-  if (which === "login") { ++asked; projectsLoaded=false; clearTimeout(timer); closeViewer(); forgetShares(); desk.lock(); offerUnlock(); }
+  if (which === "login") { attachmentOwner = ""; newFiles.clear(); replyFiles.clear(); continueFiles.clear(); ++asked; projectsLoaded=false; clearTimeout(timer); closeViewer(); forgetShares(); desk.lock(); offerUnlock(); }
   if (arriving) { offerSetup(); checkNews(); }
 }
 if (!location.hash) history.replaceState(null, "", "#/pc");
@@ -373,10 +384,10 @@ async function loadProjects() {
   if (projectsLoaded) return;
   const names = (await api("projects")).map((p) => p.name);
   const folders = names.filter((n) => !n.startsWith("("));
-  $("new-project").replaceChildren(...options([["", "自动"], ...names.map((n) => [n, n])]));
+  $("new-project").replaceChildren(...options([["", ui("Auto", "自动")], ...names.map((n) => [n, n])]));
   $("choose-project").replaceChildren(...options(names.map((n) => [n, n])));
-  $("learn-project").replaceChildren(...options([["", "选择电脑上的项目"], ...folders.map((n) => [n, n])]));
-  $("new-agent").replaceChildren(...options([["", "自动"], ...Object.entries(AGENTS)]));
+  $("learn-project").replaceChildren(...options([["", ui("Choose a project on your PC", "选择电脑上的项目")], ...folders.map((n) => [n, n])]));
+  $("new-agent").replaceChildren(...options([["", ui("Auto", "自动")], ...Object.entries(AGENTS)]));
   $("choose-agent").replaceChildren(...options(Object.entries(AGENTS)));
   projectsLoaded = true;
 }
@@ -422,11 +433,28 @@ async function refresh() {
 }
 
 async function attempt(form, button, action) {
-  const error = form.querySelector(".error");
-  button.disabled = true;
+  const composer = composers.get(form);
+  const key = composer?.name();
+  if (button.disabled || pendingSends.has(key)) return;
+  const origin = here().join("/");
+  const error = form.querySelector(":scope > .error");
+  if (composer) {
+    pendingSends.add(key);
+    composer.files.setSending(true);
+  } else button.disabled = true;
   error.textContent = "";
-  try { await action(); } catch (err) { error.textContent = err.message; }
-  button.disabled = false;
+  try {
+    await action();
+  } catch (err) {
+    // A shared form may now be showing an entirely different recipient.
+    if (origin === here().join("/") || !form.closest("#job, #session"))
+      showIssue(error, err.detail ?? err.render ?? err.message);
+  } finally {
+    if (composer) {
+      pendingSends.delete(key);
+      updateSending();
+    } else button.disabled = false;
+  }
 }
 const onSubmit = (form, action) => form.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -446,11 +474,11 @@ onSubmit($("login-form"), async () => {
 const PASSKEY = "workbench-passkey";
 const unlocking = passkey.question(() => api("login/passkey/options", {}));
 const adding = passkey.question(() => api("passkeys/options", {}));
-const cancelled = (err) => { throw err.name === "NotAllowedError" ? new Error("已取消，可以重试。") : err; };
+const cancelled = (err) => { throw err.name === "NotAllowedError" ? new Error(ui("Canceled. You can try again.", "已取消，可以重试。")) : err; };
 
 async function offerUnlock() {
   if (!passkey.supported) return;
-  $("unlock").querySelector("button").textContent = passkey.label === "Face ID" ? "用 Face ID 登录" : "用通行密钥登录";
+  showUnlockLabel();
   const options = await unlocking.get().catch(() => undefined);
   $("unlock").hidden = !options;
   if (options === null) localStorage.removeItem(PASSKEY); // a new passcode removes saved passkeys
@@ -466,7 +494,7 @@ onSubmit($("unlock"), async () => {
 async function offerSetup() {
   $("offer").hidden = true;
   if (localStorage.getItem(PASSKEY) || !await passkey.deviceReady()) return;
-  $("offer-text").textContent = "下次用 " + passkey.label + " 解锁吗？";
+  showOfferLabel(false);
   for (const b of $("offer").querySelectorAll("button")) b.hidden = false;
   $("offer").hidden = false;
   adding.get().catch(() => {});
@@ -483,7 +511,7 @@ async function setUpPasskey() {
 }
 onSubmit($("offer"), async () => {
   await setUpPasskey();
-  $("offer-text").textContent = "已设置，下次可以用 " + passkey.label + ".";
+  showOfferLabel(true);
   for (const b of $("offer").querySelectorAll("button")) b.hidden = true;
 });
 $("offer-no").addEventListener("click", () => { localStorage.setItem(PASSKEY, "no"); $("offer").hidden = true; });
@@ -511,24 +539,24 @@ $("notify-no").addEventListener("click", () => { localStorage.setItem(NEWS, "no"
 /* ---- settings */
 
 const NEWS_WORDS = {
-  on: "通知已开启。任务完成、失败或等待选择时会提醒你。",
-  off: "任务完成、失败或等待选择时接收通知。",
-  blocked: "通知被禁用。请在手机设置的通知列表中允许 Workbench 发送通知。",
-  home: "请在 Safari 里打开这个页面，通过分享菜单添加到主屏幕。再从主屏幕打开 Workbench，回到设置启用通知。",
-  never: "当前浏览器无法接收通知。",
+  get on() { return ui("Notifications are on. You’ll hear when a task finishes, fails, or needs your input.", "通知已开启。任务完成、失败或等待选择时会提醒你。"); },
+  get off() { return ui("Get notified when a task finishes, fails, or needs your input.", "任务完成、失败或等待选择时接收通知。"); },
+  get blocked() { return ui("Notifications are blocked. Allow notifications for Workbench in your phone settings.", "通知被禁用。请在手机设置的通知列表中允许 Workbench 发送通知。"); },
+  get home() { return ui("Open this page in Safari. Tap Share, then Add to Home Screen. Open Workbench from the Home Screen and turn on notifications here.", "请在 Safari 里打开这个页面，通过分享菜单添加到主屏幕。再从主屏幕打开 Workbench，回到设置启用通知。"); },
+  get never() { return ui("This browser doesn’t support notifications.", "当前浏览器无法接收通知。"); },
 };
-async function drawSettings() {
+async function drawSettings(warmUp = true) {
   const state = await notify.state(), button = $("notify-form").querySelector("button");
   $("notify-text").textContent = NEWS_WORDS[state];
   button.hidden = !["on", "off"].includes(state);
-  button.textContent = state === "on" ? "关闭" : "开启";
+  button.textContent = state === "on" ? ui("Turn off", "关闭") : ui("Turn on", "开启");
   $("notify-test").hidden = state !== "on";
-  if (state === "off") pushKey.get().catch(() => {});
+  if (warmUp && state === "off") pushKey.get().catch(() => {});
   const ready = await passkey.deviceReady(), done = localStorage.getItem(PASSKEY) === "yes";
-  $("passkey-title").textContent = passkey.label === "Face ID" ? "Face ID" : "通行密钥";
-  $("passkey-text").textContent = !ready ? "当前设备或网址不支持。" : done ? "已开启。仍然可以使用工作台口令。" : "登录时免输工作台口令。";
+  $("passkey-title").textContent = passkey.label() === "Face ID" ? "Face ID" : ui("Passkey", "通行密钥");
+  $("passkey-text").textContent = !ready ? ui("Unavailable on this device or site.", "当前设备或网址不支持。") : done ? ui("Enabled. You can still use your Workbench passcode.", "已开启。仍然可以使用工作台口令。") : ui("Sign in without typing your Workbench passcode.", "登录时免输工作台口令。");
   $("passkey-form").querySelector("button").hidden = !ready || done;
-  if (ready && !done) adding.get().catch(() => {});
+  if (warmUp && ready && !done) adding.get().catch(() => {});
 }
 onSubmit($("notify-form"), async () => {
   const subscription = await notify.current();
@@ -559,28 +587,54 @@ for (const [id, name] of Object.entries(drafts)) {
   });
 }
 const restore = (id) => { $(id).value = localStorage.getItem(drafts[id]()) || ""; };
-const sent = (id) => { $(id).value = ""; localStorage.removeItem(drafts[id]()); };
+const composers = new Map([
+  [$("new-form"), { name: drafts["new-text"], files: newFiles }],
+  [$("reply-form"), { name: drafts["reply-text"], files: replyFiles }],
+  [$("continue-form"), { name: drafts["continue-text"], files: continueFiles }],
+]);
+const pendingSends = new Set();
+function updateSending() {
+  for (const { name, files } of composers.values()) files.setSending(pendingSends.has(name()));
+}
+
+// Capture the recipient, text and exact set of uploads before the request.
+// Only acknowledge those items, even if the user has since started typing.
+function captureDraft(id, files) {
+  const field = $(id), key = drafts[id](), text = field.value;
+  const owner = here().join("/"), upload = files.snapshot();
+  return {
+    message: { text, attachments: upload.ids },
+    sent() {
+      if (localStorage.getItem(key) === text) localStorage.removeItem(key);
+      upload.sent();
+      if (id !== "new-text" && owner !== attachmentOwner) return false;
+      if (field.value === text) field.value = "";
+      return owner === here().join("/") && !field.value && !files.any && $("login").hidden;
+    },
+  };
+}
 restore("new-text");
 
 onSubmit($("new-form"), async () => {
-  const job = await deliver("jobs", { text: $("new-text").value, project: $("new-project").value, agent: $("new-agent").value, attachments: newFiles.ids() });
-  newFiles.clear();
-  sent("new-text");
-  $("new-project").value = $("new-agent").value = "";
-  location.hash = "#/job/" + job.id;
+  const draft = captureDraft("new-text", newFiles);
+  const project = $("new-project").value, agent = $("new-agent").value;
+  const job = await deliver("jobs", { ...draft.message, project, agent });
+  if (draft.sent() && project === $("new-project").value && agent === $("new-agent").value) {
+    $("new-project").value = $("new-agent").value = "";
+    location.hash = "#/job/" + job.id;
+  }
 });
 onSubmit($("continue-form"), async () => {
-  const job = await deliver("sessions/" + here()[1] + "/continue", { text: $("continue-text").value, attachments: continueFiles.ids() });
-  continueFiles.clear();
-  sent("continue-text");
-  location.hash = "#/job/" + job.id;
+  const draft = captureDraft("continue-text", continueFiles);
+  const job = await deliver("sessions/" + here()[1] + "/continue", draft.message);
+  if (draft.sent()) location.hash = "#/job/" + job.id;
 });
 onSubmit($("learn-form"), async () => {
   const button = $("learn-form").querySelector("button");
   const project = $("learn-project");
   const selected = project.value;
   if (!selected || project.disabled) return;
-  button.textContent = "正在打开…";
+  button.textContent = ui("Opening…", "正在打开…");
   project.disabled = true;
   $("learn-off").hidden = true;
   try {
@@ -588,7 +642,7 @@ onSubmit($("learn-form"), async () => {
     if (here()[0] === "learn" && project.value === selected)
       location.href = lessonUrl(opened.port, opened.path);
   } finally {
-    button.textContent = "打开项目";
+    button.textContent = ui("Open project", "打开项目");
     project.disabled = false;
   }
 });
@@ -601,19 +655,19 @@ onSubmit($("again-form"), async () => {
   refresh();
 });
 async function reply(now) {
-  await deliver("jobs/" + here()[1] + "/reply", { text: $("reply-text").value, attachments: replyFiles.ids() }, { now });
-  sent("reply-text");
-  replyFiles.clear();
+  const draft = captureDraft("reply-text", replyFiles);
+  await deliver("jobs/" + here()[1] + "/reply", draft.message, { now });
+  draft.sent();
   refresh();
 }
 onSubmit($("reply-form"), () => reply(false));
 $("send-now").addEventListener("click", () => attempt($("reply-form"), $("send-now"), () => reply(true)));
 
 let armed;
-const disarm = () => { clearTimeout(armed); armed = null; $("stop").textContent = "停止任务"; };
+const disarm = () => { clearTimeout(armed); armed = null; $("stop").textContent = ui("Stop task", "停止任务"); };
 $("stop").addEventListener("click", async () => {
   if (!armed) {
-    $("stop").textContent = "再点一次确认停止";
+    $("stop").textContent = ui("Tap again to stop", "再点一次确认停止");
     armed = setTimeout(disarm, 4000);
     return;
   }
@@ -631,6 +685,7 @@ $("logout").addEventListener("click", async () => {
   show("login");
 });
 
+let attachmentOwner = "";
 function arrive() {
   closeViewer();
   disarm();
@@ -645,13 +700,19 @@ function arrive() {
   $("session-body").replaceChildren();
   desk.enter(here()[0] === "desk" ? here()[1] : "");
   for (const id of ["choose-form", "again-form", "reply-form", "continue-form", "notify-offer", "stop", "away"]) $(id).hidden = true;
-  for (const form of [$("reply-form"), $("continue-form"), $("again-form")]) form.querySelector(".error").textContent = "";
+  for (const form of [$("reply-form"), $("continue-form"), $("again-form")]) form.querySelector(":scope > .error").textContent = "";
   const [view] = here();
   if (view === "job") restore("reply-text");
   if (view === "session") restore("continue-text");
   if (view === "settings") drawSettings();
-  replyFiles.clear();
-  continueFiles.clear();
+  // Returning from Settings to this task keeps its uploads. A different
+  // recipient must never inherit them, even if the two ids happen to match.
+  if (view === "job" || view === "session") {
+    const owner = view + "/" + here()[1];
+    if (owner !== attachmentOwner) { replyFiles.clear(); continueFiles.clear(); }
+    attachmentOwner = owner;
+    updateSending();
+  }
   scrollTo(0, 0);
   if(!$("home").hidden||(projectsLoaded&&$("login").hidden))beginMonitor(view);
   refresh();
@@ -660,3 +721,27 @@ window.addEventListener("hashchange", arrive);
 navigator.serviceWorker?.addEventListener("message", (e) => { if (/^#\//.test(e.data?.go)) location.hash = e.data.go; });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) $("login").hidden ? refresh() : offerUnlock(); });
 arrive();
+
+function showUnlockLabel() {
+  $("unlock").querySelector("button").textContent = passkey.label() === "Face ID" ? ui("Sign in with Face ID", "用 Face ID 登录") : ui("Sign in with a passkey", "用通行密钥登录");
+}
+function showOfferLabel(done) {
+  $("offer-text").textContent = done ? ui("Set up. Next time, sign in with ", "已设置，下次可以用 ") + passkey.label() + ui(".", "。") : ui("Use ", "下次用 ") + passkey.label() + ui(" to sign in next time?", " 解锁吗？");
+}
+
+// Keep the open page, drafts, attachments and in-flight requests intact.
+onLanguageChange(() => {
+  for (const key of Object.keys(drawn)) delete drawn[key];
+  for (const id of ["new-project", "new-agent", "learn-project", "again-agent"]) {
+    const option = $(id)?.querySelector('option[value=""]');
+    if (option) option.textContent = id === "learn-project" ? ui("Choose a project on your PC", "选择电脑上的项目") : ui("Auto", "自动");
+  }
+  for (const box of document.querySelectorAll("form .error")) {
+    refreshIssue(box);
+  }
+  showUnlockLabel();
+  if (!$("offer").hidden) showOfferLabel($("offer-no").hidden);
+  $("learn-form").querySelector("button").textContent = $("learn-project").disabled
+    ? ui("Opening…", "正在打开…") : ui("Open project", "打开项目");
+  if (!$("settings").hidden) drawSettings(false);
+});

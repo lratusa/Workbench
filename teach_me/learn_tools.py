@@ -5,7 +5,7 @@ from .learn import Learner
 from .refs import ToolError, parse_ref, read_lines, ref_ok
 
 LAYERS = ("L0", "L1", "L2")
-MAX_QUESTION = 160   # 题目长了，用户就懒得答
+MAX_QUESTION = 160   # 题目长了，用户就懒得答。按汉字算，半角字母算半个
 _S = {"type": "string"}
 _LIST = {"type": "array", "items": _S}
 
@@ -23,12 +23,12 @@ TOOLS = [
                  "items": _obj(["path", "why", "focus", "skip"], path=_S, why=_S, focus={**_S, "description": "只看哪几段"}, skip={**_S, "description": "哪些可以跳过"})},
         concepts={"type": "array", "description": "8 到 40 个概念",
                   "items": _obj(["key", "name", "about", "layer", "level", "core", "prereqs"],
-                    key={**_S, "description": "稳定的英文短名，如 sqlite-wal；重建地图时沿用旧的"}, name={**_S, "description": "中文名"}, about={**_S, "description": "一句话说明"},
+                    key={**_S, "description": "稳定的英文短名，如 sqlite-wal；重建地图时沿用旧的"}, name={**_S, "description": "名称，使用本轮讲解的语言"}, about={**_S, "description": "一句话说明，使用本轮讲解的语言"},
                     layer={"type": "string", "enum": list(LAYERS), "description": "L0 通用知识，L1 本项目结构，L2 本项目的决定"},
                     level={"type": "integer", "description": "属于第几级，1-5"}, core={"type": "boolean", "description": "是否属于最该先懂的 5-8 个；每级至少一个"},
                     prereqs={**_LIST, "description": "前置概念的 key"})})},
     {"name": "ask_check", "description": "出一道检查题，显示成答题卡。只在提示允许时用，放在讲解最后，一轮一题。题目和正文里都不要透露答案。",
-     "inputSchema": _obj(["concept", "question", "expected"], concept={**_S, "description": "概念 key"}, question={**_S, "description": f"只问一个问题，最多 {MAX_QUESTION} 字"},
+     "inputSchema": _obj(["concept", "question", "expected"], concept={**_S, "description": "概念 key"}, question={**_S, "description": f"只问一个问题，最多 {MAX_QUESTION} 个汉字或 {2 * MAX_QUESTION} 个英文字符"},
                          expected={**_S, "description": "参考答案要点。用户答完才会看到"})},
     {"name": "grade_check", "description": "判用户对这道题的回答。对照代码判断，不凭印象。",
      "inputSchema": _obj(["result"], result={"type": "string", "enum": ["right", "partial", "wrong"]},
@@ -128,8 +128,8 @@ def _squash(s: str) -> str:
 
 def _question(value, expected) -> str:
     q = _text(value, "question")
-    if len(q) > MAX_QUESTION:
-        raise ToolError(f"题目有 {len(q)} 字，太长了。只问一个问题，压到 {MAX_QUESTION} 字以内")
+    if sum(1 if ch < "\u2e80" else 2 for ch in q) > 2 * MAX_QUESTION:
+        raise ToolError(f"题目太长了。只问一个问题，压到 {MAX_QUESTION} 个汉字或 {2 * MAX_QUESTION} 个英文字符以内")
     if _squash(expected) in _squash(q):
         raise ToolError("题目里带着答案了，请改写")
     return q

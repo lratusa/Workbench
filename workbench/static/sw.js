@@ -1,6 +1,6 @@
 /* Runs in the background on the phone: shows notifications, and a helpful page when the PC can't be reached.
-   Nothing else is kept on the phone. */
-const CACHE = "mobile-offline-2", KEPT = ["offline.html", "offline.js", "style.css", "icon.png"];
+   The worker also reads the language preference. */
+const CACHE = "mobile-offline-3", KEPT = ["offline.html", "offline.js", "locale.js", "style.css", "icon.png"];
 const here = (path) => new URL(path, self.registration.scope).href;
 
 self.addEventListener("install", (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(KEPT))); });
@@ -27,13 +27,40 @@ self.addEventListener("fetch", (e) => {
   }
 });
 
+// A service worker has no localStorage. Only the selected language is kept
+// here. No task content, credentials or notification data is stored.
+async function notificationLanguage() {
+  try {
+    const cookie = await self.cookieStore?.get("workbench-language");
+    if (cookie?.value === "zh-CN" || cookie?.value === "en") return cookie.value;
+  } catch {}
+  try {
+    const cache = await caches.open("workbench-preferences");
+    const pref = await cache.match("/.workbench-language");
+    if (pref && await pref.text() === "zh-CN") return "zh-CN";
+  } catch {}
+  return "en";
+}
+async function notify(news) {
+  const lang = await notificationLanguage();
+  const zh = lang === "zh-CN";
+  let { title, body } = news;
+  if (title === "手机工作台" && body === "任务状态已更新，请解锁查看。") {
+    title = zh ? title : "Workbench";
+    body = zh ? body : "Task updated. Unlock Workbench to view it.";
+  } else if (news.tag === "test" && body === "Notifications work.") {
+    body = zh ? "通知已开启。" : body;
+  }
+  return self.registration.showNotification(title || "Workbench", {
+    body: body || "", lang, tag: news.tag, renotify: !!news.tag, icon: "icon.png", data: news.url || "#/",
+  });
+}
+
 self.addEventListener("push", (e) => {
   let news = {};
   try { news = e.data.json(); } catch { /* iOS wants something shown for every message */ }
   if (news.unread) self.navigator.setAppBadge?.(news.unread).catch(() => {});
-  e.waitUntil(self.registration.showNotification(news.title || "Workbench", {
-    body: news.body || "", tag: news.tag, renotify: !!news.tag, icon: "icon.png", data: news.url || "#/",
-  }));
+  e.waitUntil(notify(news));
 });
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();

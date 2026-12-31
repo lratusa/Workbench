@@ -280,3 +280,22 @@ h2 .count-lines { margin-left: .5rem; }
 #learn h1 { margin-bottom: .3rem; }
 #learn h1 + .hint { margin: .25rem 0 1.35rem; }
 #learn .error:empty { display:none; }
+
+/* Language controls stay available before sign-in and offline. */
+.languages {display:flex;gap:.25rem;padding:.25rem;border:1px solid var(--line);border-radius:.8rem;background:var(--ground);max-width:24rem;}
+.languages button {flex:1;min-height:2.75rem;min-width:0;display:flex;align-items:center;justify-content:center;gap:.35rem;background:transparent;border:0;box-shadow:none;color:var(--soft);padding:.4rem .6rem;margin:0;font-size:1rem;font-weight:500;line-height:1.25;border-radius:.6rem;}
+.languages button[aria-pressed="true"] {color:var(--on-accent);background:var(--accent);font-weight:650;}
+.languages button[aria-pressed="true"]::before {content:"";width:.39rem;height:.7rem;transform:rotate(45deg) translateY(-1px);border:solid currentColor;border-width:0 2px 2px 0;margin-right:.28rem;}
+.languages button:focus-visible {outline:2px solid var(--accent);outline-offset:3px;}
+#login .languages,.offline-languages {margin-block:1.5rem;}
+#settings .language-setting {border-bottom:1px solid var(--line);}
+#settings .languages {max-width:none;}
+html:lang(en) .bar nav {gap:.5rem;}
+html:lang(en) .bar nav a {white-space:nowrap;}
+@media (max-width:390px) {
+  html:lang(en) .bar nav a {font-size:.875rem;}
+  html:lang(en) .bar nav {gap:.25rem;}
+}
+@media (max-width:350px) {
+  html:lang(en) .bar nav a {font-size:.8rem;}
+}

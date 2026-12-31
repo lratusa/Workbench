@@ -35,15 +35,15 @@ class Hub:
         self.finder = Discoverer(Path(home), exclude)
         self.on_turn_end = None   # async (repo_id, session_id)
         self._watch: dict[str, _Watch] = {}
-        self._subs: dict[str, set[asyncio.Queue]] = {}
+        self._subs: dict[str, dict[asyncio.Queue, str]] = {}   # 页面 → 它的界面语言
         self._loops: dict[tuple, asyncio.Task] = {}
         self._lock = threading.Lock()
         self._bg: set[asyncio.Task] = set()
 
     # 订阅
-    def subscribe(self, rid) -> asyncio.Queue:
+    def subscribe(self, rid, language="zh-CN") -> asyncio.Queue:
         q = asyncio.Queue()
-        self._subs.setdefault(rid, set()).add(q)
+        self._subs.setdefault(rid, {})[q] = language
         # 文件扫描在大 repo 上要好几秒，单独一个循环，不拖住日志
         for name, interval in (("poll_logs", POLL_S), ("poll_files", FILES_S)):
             task = self._loops.get((rid, name))
@@ -52,10 +52,14 @@ class Hub:
         return q
 
     def unsubscribe(self, rid, q):
-        self._subs.get(rid, set()).discard(q)
+        self._subs.get(rid, {}).pop(q, None)
 
     def has_viewers(self, rid) -> bool:
         return bool(self._subs.get(rid))
+
+    def viewer_language(self, rid) -> str:
+        """后台写的小结没有请求头，用最近打开的那个页面的语言。"""
+        return next(reversed(self._subs.get(rid, {}).values()), "zh-CN")
 
     def publish(self, rid, type_, data):
         for q in self._subs.get(rid, ()):

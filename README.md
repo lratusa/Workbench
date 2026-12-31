@@ -26,7 +26,7 @@ uv run --locked python -m workbench setup
 uv run --locked python -m workbench run
 ```
 
-打开 [127.0.0.1:18473](http://127.0.0.1:18473)。用 `setup` 提示的私有文件里的口令登录。选「周六羽毛球」和 Codex，发送[第一条要求](docs/demo.md)。只在本机试用无需配置网络。
+打开 [127.0.0.1:18473](http://127.0.0.1:18473)。界面默认英文，在登录页或「Settings」点「中文」即可切换。用 `setup` 提示的私有文件里的口令登录。选「周六羽毛球」和 Codex，发送[第一条要求](docs/demo.md)。只在本机试用无需配置网络。
 
 **想用手机？** 电脑保持开机。用自己的 Tailscale 私网和 Serve，按[连接步骤](docs/setup.md#手机连接)启用。默认只监听本机，切勿公开端口。要接入自己的项目，请先看[如何选目录](docs/setup.md#自己的项目)。
 

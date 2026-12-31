@@ -9,7 +9,7 @@ from pathlib import Path
 from . import mcp
 from .learn import Learner
 from .mcp import TurnContext
-from .prompts import TUTOR, learning_block, step_prompt
+from .prompts import learning_block, pick, step_prompt
 from .refs import ref_ok
 from .safety import SENSITIVE
 
@@ -68,6 +68,7 @@ class Engine:
         may_ask = mode == "quiz" or (mode == "chat" and self._probe_due(rid, learner))
         if mode != "map":
             prompt = learning_block(learner.overview(), mode, may_ask, learner.pending()) + prompt
+        prompt = pick("REPLY_IN") + prompt
         meta = {k: v for k, v in (("step", step_event_id if event else None), ("probe", probe_id)) if v}
         self.hub.publish(rid, "message", self.store.add_message(rid, "user", text, meta))
         answer = self.store.add_message(rid, "assistant", "", {"running": True, "mode": mode})
@@ -144,7 +145,7 @@ class Engine:
         cmd = [*self.cfg.claude_cmd, "-p", "--restricted", "--strict-mcp-config", "--mcp-config", json.dumps(servers),
                "--tools", TOOLS, "--allowedTools", f"{TOOLS},{MCP_TOOLS}", "--permission-mode", "dontAsk",
                "--settings", json.dumps({"permissions": {"deny": deny}}), "--add-dir", repo,
-               "--model", self.cfg.tutor_model, "--system-prompt", TUTOR.format(repo=repo),
+               "--model", self.cfg.tutor_model, "--system-prompt", pick("TUTOR").format(repo=repo),
                "--output-format", "stream-json", "--verbose", "--include-partial-messages",
                "--resume" if old else "--session-id", sid]
         proc = stderr = None

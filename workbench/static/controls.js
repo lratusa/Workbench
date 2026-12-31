@@ -1,3 +1,4 @@
+import { ui, language, onLanguageChange } from "./locale.js";
 import { $, el, size } from "./dom.js";
 import { markdown, plain } from "./markdown.js";
 import { AGENTS } from "./pair.js";
@@ -16,28 +17,41 @@ export function tools({api,active,perform,remember,stored,error,compose,question
   const shell=el("dialog",{id:"tool-sheet",className:"workspace"});
   shell.setAttribute("aria-labelledby","tool-title");
   const content=el("div",{id:"tool-content"}),message=el("p",{role:"status",id:"tool-status"});
-  const dismiss=button("完成",()=>shell.close(),"tool-dismiss","desk-link");
+  const dismiss=button(ui("Done", "完成"),()=>shell.close(),"tool-dismiss","desk-link");
   shell.append(el("div",{className:"tool-head"},el("div",{},el("h2",{id:"tool-title"}),el("span",{id:"tool-peer"})),dismiss),message,content);
   document.body.append(shell);
   const bar=el("div",{id:"desk-tools"});
-  const files=button("文件",()=>openFiles(),"desk-files");
-  const terminal=button("终端",()=>openPad(),"desk-terminal");
-  const questions=button("待回答",()=>chooseQuestion(),"desk-questions");
-  const close=button("关闭 CLI",()=>confirmClose(),"desk-close");
-  const interrupt=button("停止本轮",()=>confirmClose(true),"desk-interrupt");
+  const files=button(ui("Files", "文件"),()=>openFiles(),"desk-files");
+  const terminal=button(ui("Terminal", "终端"),()=>openPad(),"desk-terminal");
+  const questions=button(ui("Questions", "待回答"),()=>chooseQuestion(),"desk-questions");
+  const close=button(ui("Close CLI", "关闭 CLI"),()=>confirmClose(),"desk-close");
+  const interrupt=button(ui("Stop turn", "停止本轮"),()=>confirmClose(true),"desk-interrupt");
   const selected=el("div",{id:"desk-attached",hidden:true});
   const alert=button("",()=>notice(),"desk-alert");
   const latest=$("desk-latest");
-  latest.textContent="↓ 最新";
-  latest.setAttribute("aria-label","跳到最新记录");
+  latest.textContent=ui("↓ Latest", "↓ 最新");
+  latest.setAttribute("aria-label",ui("Jump to latest", "跳到最新记录"));
   bar.append(files,terminal,questions,interrupt,close);
   $("desk-back").parentElement.append(alert);
   $("desk-bottom").prepend(bar,selected);
-  const steer=button("立即插话",()=>compose("steer"),"desk-steer","solid");
-  const change=button("中断续发",()=>confirmRedirect(),"desk-redirect");
+  const steer=button(ui("Send now", "立即插话"),()=>compose("steer"),"desk-steer","solid");
+  const change=button(ui("Stop & send", "中断续发"),()=>confirmRedirect(),"desk-redirect");
   const actions=el("div",{className:"desk-actions"});
   const send=$("desk-send");
   send.before(actions);actions.append(steer,change,send);
+
+  onLanguageChange(() => {
+    dismiss.textContent=ui("Done", "完成");
+    files.textContent=ui("Files", "文件");
+    terminal.textContent=ui("Terminal", "终端");
+    questions.textContent=ui("Questions", "待回答");
+    close.textContent=ui("Close CLI", "关闭 CLI");
+    interrupt.textContent=ui("Stop turn", "停止本轮");
+    steer.textContent=ui("Send now", "立即插话");
+    change.textContent=ui("Stop & send", "中断续发");
+    latest.textContent=ui("↓ Latest", "↓ 最新");
+    latest.setAttribute("aria-label",ui("Jump to latest", "跳到最新记录"));
+  });
 
   let session=null,frozen=true,kind="",generation=0,clean=null,batch=null,uploading=false;
   let checkQuestion=null;
@@ -67,7 +81,7 @@ export function tools({api,active,perform,remember,stored,error,compose,question
   shell.addEventListener("cancel",e=>{if(uploading)e.preventDefault();});
   function show(name,heading,s){
     clear();kind=name;
-    dismiss.textContent=["questions","pending"].includes(name)?"取消":"完成";
+    dismiss.textContent=["questions","pending"].includes(name)?ui("Cancel", "取消"):ui("Done", "完成");
     $("tool-title").textContent=heading;
     $("tool-peer").textContent=caption(s);
     shell.classList.add("tool-"+name);
@@ -90,8 +104,8 @@ export function tools({api,active,perform,remember,stored,error,compose,question
   function renderBatch(){
     selected.replaceChildren();
     selected.hidden=!batch;
-    if(batch)selected.append(el("span",{textContent:batch.count+" 个文件 · "+(session.can_send?"随下一条消息发送":"打开终端可带入路径")}),
-                button("移除",()=>attach(session,null),"","desk-link"));
+    if(batch)selected.append(el("span",{textContent:batch.count+ui(batch.count===1?" file · ":" files · ", " 个文件 · ")+(session.can_send?ui("Included with your next message", "随下一条消息发送"):ui("Open the terminal to insert the path", "打开终端可带入路径"))}),
+                button(ui("Remove", "移除"),()=>attach(session,null),"","desk-link"));
   }
 
   function draw(s,disabled,historical=false){
@@ -105,7 +119,7 @@ export function tools({api,active,perform,remember,stored,error,compose,question
     if(!historical)pruneEdits(s);
     if(shell.open && checkQuestion && !checkQuestion(s)){
       shell.close();
-      error("问题或发送方式已更新，重新打开待答题可接着填。");
+      error(ui("The question or delivery method changed. Reopen Questions to continue.", "问题或发送方式已更新，重新打开待答题可接着填。"));
     }
     if(first){
       const saved=stored(scope(s));
@@ -114,12 +128,12 @@ export function tools({api,active,perform,remember,stored,error,compose,question
     files.hidden=!s.can_files && !(s.job_id&&!s.primary) && !s.pictures?.length && !s.shared_files?.length;
     terminal.hidden=!s.can_terminal;
     const count=s.prompts?.reduce((n,p)=>n+p.questions.length,0)||s.pending_question_count||0;
-    terminal.textContent=s.agent==="codex"&&!count&&!s.open_questions?"终端 · 答题":"终端";
+    terminal.textContent=s.agent==="codex"&&!count&&!s.open_questions?ui("Terminal", "终端 · 答题"):ui("Terminal", "终端");
     questions.hidden=!count||historical||(!s.can_send&&!s.can_terminal&&!s.prompts?.length);
-    questions.textContent="待答 "+count;
+    questions.textContent=ui("Pending ", "待答 ")+count;
     interrupt.hidden=!s.can_interrupt || historical;
     close.hidden=!s.can_close || historical;
-    close.textContent=s.closing?"关闭中":"关闭 CLI";
+    close.textContent=s.closing?ui("Closing", "关闭中"):ui("Close CLI", "关闭 CLI");
     steer.hidden=!s.can_steer || historical;
     change.hidden=!s.can_redirect || historical;
     for(const b of [terminal,files,questions,close,interrupt,steer,change])b.disabled=disabled;
@@ -133,9 +147,9 @@ export function tools({api,active,perform,remember,stored,error,compose,question
     alert.hidden=!note || !note.id || stored("read-"+s.key)===note.id || historical ||
       !!s.reply_states?.[note.id] || !!(note.question&&s.open_questions!=null&&!s.open_questions[note.id]?.length);
     const when=note?.time?new Date(note.time*1000):null;
-    const clock=when?.toLocaleString("zh-CN",{hour:"2-digit",minute:"2-digit",hour12:false,
+    const clock=when?.toLocaleString(language,{hour:"2-digit",minute:"2-digit",hour12:false,
       ...(when.toDateString()===new Date().toDateString()?{}:{month:"numeric",day:"numeric"})});
-    alert.textContent=alert.hidden?"":[clock,note.question?"提问":"提醒",plain(note.text.slice(0,300)).replace(/\s+/g," ").slice(0,100)].filter(Boolean).join(" · ");
+    alert.textContent=alert.hidden?"":[clock,note.question?ui("Question", "提问"):ui("Alerts", "提醒"),plain(note.text.slice(0,300)).replace(/\s+/g," ").slice(0,100)].filter(Boolean).join(" · ");
     renderBatch();
   }
 
@@ -151,10 +165,10 @@ export function tools({api,active,perform,remember,stored,error,compose,question
     }else if(s.notice_count){
       $("desk-mode").querySelector('[data-mode="notice"]').click();
     }else{
-      show("notice","Codex 提醒",s);
+      show("notice",ui("Codex alerts", "Codex 提醒"),s);
       content.append(el("div",{className:"desk-body"},markdown(n.text)));
-      if(n.time)content.append(hint(new Date(n.time*1000).toLocaleString("zh-CN")));
-      if(s.can_terminal)content.append(button("打开原终端",()=>openPad(),"","solid"));
+      if(n.time)content.append(hint(new Date(n.time*1000).toLocaleString(language)));
+      if(s.can_terminal)content.append(button(ui("Open original terminal", "打开原终端"),()=>openPad(),"","solid"));
     }
   }
   function result(item,data){
@@ -191,22 +205,22 @@ export function tools({api,active,perform,remember,stored,error,compose,question
       finally{go.disabled=false;}
     },"tool-confirm","tool-danger");
     content.append(el("p",{textContent:s.title,className:"tool-strong"}),hint(explain),
-      el("div",{className:"tool-buttons"},button("取消",()=>shell.close()),go));
+      el("div",{className:"tool-buttons"},button(ui("Cancel", "取消"),()=>shell.close()),go));
   }
   function confirmClose(onlyTurn=false){
     const s=session;
-    const text=onlyTurn?"只中断当前这一轮。原会话和电脑窗口保留。":
-      s.job_id?"停止这个任务并关闭它的显示窗口。保留历史、排队消息和已经写出的文件。":
-      "结束这个 CLI 进程。未保存的输入和正在执行的步骤可能丢失。其他终端和项目保持运行。";
-    confirmation(s,onlyTurn?"停止当前一轮？":"关闭这个 CLI？",text,onlyTurn?"停止本轮":"确认关闭",async()=>{
+    const text=onlyTurn?ui("Stop this turn only. Keep the session and its PC window open.", "只中断当前这一轮。原会话和电脑窗口保留。"):
+      s.job_id?ui("Stop the task and close its window. History, queued messages, and files already written will be kept.", "停止这个任务并关闭它的显示窗口。保留历史、排队消息和已经写出的文件。"):
+      ui("End this CLI process. Unsaved input and work in progress may be lost. Other terminals and projects will keep running.", "结束这个 CLI 进程。未保存的输入和正在执行的步骤可能丢失。其他终端和项目保持运行。");
+    confirmation(s,onlyTurn?ui("Stop this turn?", "停止当前一轮？"):ui("Close this CLI?", "关闭这个 CLI？"),text,onlyTurn?ui("Stop turn", "停止本轮"):ui("Close CLI", "确认关闭"),async()=>{
       return perform(s,onlyTurn?"interrupt":"close",{confirm:onlyTurn?s.interrupt_token:s.close_token});
     });
   }
   function confirmRedirect(){
     const s=session;
     if(!$("desk-text").value.trim()&&!batch){$("desk-text").focus();return;}
-    confirmation(s,"中断后继续？","当前步骤会停止。已有改动会保留，接着在原会话发送这条消息。","中断续发",async()=>{
-      if(s.turn_token!==session?.turn_token)throw new Error("轮次已变化，请重新核对。");
+    confirmation(s,ui("Stop and send?", "中断后继续？"),ui("This will stop the current step, keep changes already made, and send your message in the same session.", "当前步骤会停止。已有改动会保留，接着在原会话发送这条消息。"),ui("Stop & send", "中断续发"),async()=>{
+      if(s.turn_token!==session?.turn_token)throw new Error(ui("The turn changed. Check again.", "轮次已变化，请重新核对。"));
       shell.close();await redirect();return true;
     });
   }
@@ -217,7 +231,7 @@ export function tools({api,active,perform,remember,stored,error,compose,question
     if(s.prompts?.length)return openQuestions();
     const ids=Object.keys(s.open_questions||{}).reverse();
     if(!ids.length)return;
-    const g=show("pending","待回答的问题",s);
+    const g=show("pending",ui("Pending questions", "待回答的问题"),s);
     checkQuestion=now=>!now.prompts?.length&&JSON.stringify(now.open_questions)===JSON.stringify(s.open_questions);
     const select=async id=>{
       if(!isCurrent(s,g)||frozen)return;
@@ -225,26 +239,26 @@ export function tools({api,active,perform,remember,stored,error,compose,question
         let data=session,item=data.items.find(it=>it.id===id);
         if(!item){
           const cursor=/^(\d+)\.(\d+)$/.exec(id);
-          if(!cursor&&!s.job_id)throw new Error("请在「提醒」查看这条提问。");
-          tell("正在读取原题…");
+          if(!cursor&&!s.job_id)throw new Error(ui("See Alerts for this question.", "请在「提醒」查看这条提问。"));
+          tell(ui("Loading question…", "正在读取原题…"));
           let before=cursor?cursor[1]+"."+(Number(cursor[2])+1):"";
           do{
             data=await api("pc/"+s.key+"?mode=notice"+(before?"&before="+encodeURIComponent(before):""));
             if(!isCurrent(s,g))return;
-            if(data.version!==s.version||data.key!==s.key||data.turn!==s.turn)throw new Error("会话已变化，请重新打开。");
+            if(data.version!==s.version||data.key!==s.key||data.turn!==s.turn)throw new Error(ui("The session changed. Reopen it to continue.", "会话已变化，请重新打开。"));
             item=data.items.find(it=>it.id===id);
             if(item||cursor||before===data.before)break;
             before=data.before;
           }while(before);
         }
-        if(!item?.questions?.length||!data.open_questions?.[id]?.length)throw new Error("问题已更新，请返回核对。");
+        if(!item?.questions?.length||!data.open_questions?.[id]?.length)throw new Error(ui("The question changed. Go back and check it.", "问题已更新，请返回核对。"));
         openQuestions(questionView(item,data));
       }catch(e){if(isCurrent(s,g))tell(e.message,true);}
     };
     if(ids.length===1)return select(ids[0]);
     for(const id of ids){
       const n=s.open_questions[id].length;
-      const label=(s.question_titles?.[id]||"查看原题")+(n>1?" （"+n+" 题）":"");
+      const label=(s.question_titles?.[id]||ui("View question", "查看原题"))+(n>1?ui(" (", " （")+n+ui(")", " 题）"):"");
       content.append(button(label,()=>select(id),"","question-entry"));
     }
   }
@@ -257,7 +271,7 @@ export function tools({api,active,perform,remember,stored,error,compose,question
       fn();
     };
     if(!session.can_send&&!session.can_terminal || session.prompts?.length)return null;
-    return button(item.question_state==="partial"?"回答剩余 "+item.remaining.length+" 题":"填写回复",
+    return button(item.question_state==="partial"?ui("Answer remaining (", "回答剩余 ")+item.remaining.length+ui(")", " 题"):ui("Reply", "填写回复"),
       open(()=>openQuestions(item)),"","tool-chip reply-notice");
   }
   function openQuestions(note=null){
@@ -275,15 +289,15 @@ export function tools({api,active,perform,remember,stored,error,compose,question
       now.prompts?.[0]?.id===prompt.id;
     if(!valid(s)){
       if(shell.open)shell.close();
-      return error("问题已更新，请重新打开。");
+      return error(ui("The question changed. Reopen it to continue.", "问题已更新，请重新打开。"));
     }
-    const g=show("questions",note?"回复提问":"回答 Codex",s);
+    const g=show("questions",note?ui("Reply to question", "回复提问"):ui("Answer Codex", "回答 Codex"),s);
     checkQuestion=valid;
-    if(note?.question_turn)content.append(hint("第 "+note.question_turn+" 轮的未答问题，将回复到同一会话。"));
-    if(note)content.append(hint(!s.can_send?"可在这里选答案，再带到终端核对。不会自动按键。":
-      direct?"提交后直接插话到当前这一轮。草稿和附件会保留。":
-      s.native?"提交到原窗口，保留当前草稿和附件。":"回答会发到原会话的队列，草稿和附件会保留。"));
-    if(split)content.append(hint("可以分次回答，留空的题会继续提醒。"));
+    if(note?.question_turn)content.append(hint(ui("Open question from turn ", "第 ")+note.question_turn+ui(". Your answer will go to the same session.", " 轮的未答问题，将回复到同一会话。")));
+    if(note)content.append(hint(!s.can_send?ui("Choose your answers here, then check them in the terminal. No keys will be pressed automatically.", "可在这里选答案，再带到终端核对。不会自动按键。"):
+      direct?ui("This goes straight into the current turn. Your draft and attachments will stay here.", "提交后直接插话到当前这一轮。草稿和附件会保留。"):
+      s.native?ui("Send to the original window and keep your draft and attachments.", "提交到原窗口，保留当前草稿和附件。"):ui("Answers will be queued in the same session. Your draft and attachments will stay here.", "回答会发到原会话的队列，草稿和附件会保留。")));
+    if(split)content.append(hint(ui("Answer in stages if you like. Questions you leave blank will stay open.", "可以分次回答，留空的题会继续提醒。")));
     const count=split&&el("span",{id:"question-count",role:"status"});
     const getters=[],preview=note&&s.native&&s.can_send?el("p",{id:"question-preview",className:"tool-hint",hidden:true}):null;
     let previewValue="";
@@ -297,23 +311,23 @@ export function tools({api,active,perform,remember,stored,error,compose,question
       const line=v=>v.replace(/[\r\n\t\u2028\u2029]+/gu," ");
       // An original window accepts a single line. Keep the answer verbatim
       // apart from the line breaks, and preview any substitution before sending.
-      prompt.questions.forEach((q,i)=>{if(answers[i])markers.push("第"+q.number+"题");});
-      return prompt.questions.flatMap((q,i)=>answers[i]?["第"+q.number+"题 "+line(answers[i])]:[]).join("  ");
+      prompt.questions.forEach((q,i)=>{if(answers[i])markers.push(ui("Q", "第")+q.number+ui("", "题"));});
+      return prompt.questions.flatMap((q,i)=>answers[i]?[ui("Q", "第")+q.number+ui(". ", "题 ")+line(answers[i])]:[]).join("  ");
     }
     function showPreview(){
       const answers=getters.map(fn=>fn());
-      if(count)count.textContent="已填 "+answers.filter(Boolean).length+" / "+answers.length+" 题";
+      if(count)count.textContent=ui("Answered ", "已填 ")+answers.filter(Boolean).length+" / "+answers.length+ui("", " 题");
       if(!preview)return;
       preview.hidden=split?!answers.some(Boolean):answers.some(x=>!x);
       if(preview.hidden)return;
       const value=previewValue=formText(answers);
-      preview.textContent="原窗口将收到「"+value+"」"+(inputIssue(session,value)?"。可改用简短的文字或填写选项编号。":"");
+      preview.textContent=ui("The original window will receive “", "原窗口将收到「")+value+ui("”", "」")+(inputIssue(session,value)?ui(". Try shorter text or the option number.", "。可改用简短的文字或填写选项编号。"):"");
     }
     prompt.questions.forEach((q,i)=>{
       const slot=note?note.remaining[i]:i;
       const editKey=JSON.stringify([s.key,s.version,note?.id,prompt.id,slot,q.question]);
       const saved=edits.get(editKey);
-      const group=el("fieldset",{},el("legend",{textContent:q.header||"问题 "+(q.number||i+1)}),
+      const group=el("fieldset",{},el("legend",{textContent:q.header||ui("Question ", "问题 ")+(q.number||i+1)}),
                              el("p",{className:"tool-strong",textContent:q.question}));
       const options=q.options||[];
       const radios=options.map(opt=>{
@@ -324,7 +338,7 @@ export function tools({api,active,perform,remember,stored,error,compose,question
       });
       let other,skipped=!!(split&&saved?.skipped);
       if(q.isOther || !radios.length){
-        other=el("textarea",{id:"tool-answer-"+i,rows:2,maxLength:4096,placeholder:radios.length?"或直接输入回答":"输入你的回答"});
+        other=el("textarea",{id:"tool-answer-"+i,rows:2,maxLength:4096,placeholder:radios.length?ui("Or type your own answer", "或直接输入回答"):ui("Type your answer", "输入你的回答")});
         other.value=saved?.text||"";
         other.oninput=()=>{skipped=false;uncheck();update();};
         group.append(other);
@@ -333,15 +347,15 @@ export function tools({api,active,perform,remember,stored,error,compose,question
       const choice=()=>radios.find(x=>x.checked)?.value;
       const value=()=>choice()||other?.value.trim()||"";
       const read=()=>skipped?"":value();
-      const useText=button("改用文字",()=>{skipped=false;uncheck();update();other.focus();},"","desk-link use-text");
-      const skip=button("本次不答",()=>{skipped=!skipped;update();},"","desk-link skip-question");
+      const useText=button(ui("Use text", "改用文字"),()=>{skipped=false;uncheck();update();other.focus();},"","desk-link use-text");
+      const skip=button(ui("Skip for now", "本次不答"),()=>{skipped=!skipped;update();},"","desk-link skip-question");
       const legend=group.firstChild,label=legend.textContent;
       const update=(save=true)=>{
         useText.hidden=!(choice()&&other?.value.trim());
         skip.hidden=!split||!value();
-        skip.textContent=skipped?"恢复作答":"本次不答";
+        skip.textContent=skipped?ui("Answer instead", "恢复作答"):ui("Skip for now", "本次不答");
         group.classList.toggle("skipped",skipped);
-        legend.textContent=label+(skipped?" · 本次跳过":"");
+        legend.textContent=label+(skipped?ui(" · Skipped for now", " · 本次跳过"):"");
         if(!save||!isCurrent(s,g))return;
         if(!value())edits.delete(editKey);
         else{
@@ -365,25 +379,25 @@ export function tools({api,active,perform,remember,stored,error,compose,question
     const respond=async draft=>{
       if(frozen || !isCurrent(s,g) || !valid(session))return;
       const answers=getters.map(fn=>fn());
-      if(!split&&answers.some(x=>!x))return tell("请回答每一个问题。",true);
-      if(!answers.some(Boolean))return tell("请至少回答一道题。",true);
+      if(!split&&answers.some(x=>!x))return tell(ui("Answer every question.", "请回答每一个问题。"),true);
+      if(!answers.some(Boolean))return tell(ui("Answer at least one question.", "请至少回答一道题。"),true);
       const reply_slots=split&&answers.some(x=>!x)?note.remaining.filter((_,i)=>answers[i]):undefined;
       const markers=[],reply=note?formText(answers,markers):"";
       const prior=stored("draft-"+s.key);
       const bound=prior?.version===s.version&&prior.reply_to;
       if(note&&draft){
         if(!s.can_send && session.can_terminal){
-          if(reply.length>1500)return tell("答案太长，请缩短后再带入终端。",true);
+          if(reply.length>1500)return tell(ui("Shorten the answer before moving it to the terminal.", "答案太长，请缩短后再带入终端。"),true);
           return openPad(reply.replace(/[\r\n]+/g," "));
         }
         const field=$("desk-text");
         if(!session?.can_send || session.prompts?.length || field.readOnly || $("desk-form").hidden)
-          return tell("会话状态已变化，请返回查看当前的提问。",true);
-        if(bound)return tell("草稿里已有一份回答。请先发送或取消关联，也可直接提交另一题。",true);
+          return tell(ui("The session changed. Go back and check the current question.", "会话状态已变化，请返回查看当前的提问。"),true);
+        if(bound)return tell(ui("Your draft already includes an answer. Send the draft, unlink it, or submit another answer directly.", "草稿里已有一份回答。请先发送或取消关联，也可直接提交另一题。"),true);
         const combined=[field.value,reply].filter(Boolean).join(s.native?"  ":"\n");
         const issue=inputIssue(session,combined);
-        if(issue)return tell(issue+" 也可直接提交回答，保留原草稿。",true);
-        if(field.maxLength>0&&combined.length>field.maxLength)return tell("加上原草稿后内容太长，请先缩短。",true);
+        if(issue)return tell(issue+ui(" You can also submit an answer without changing your draft.", " 也可直接提交回答，保留原草稿。"),true);
+        if(field.maxLength>0&&combined.length>field.maxLength)return tell(ui("The combined message is too long. Shorten your draft first.", "加上原草稿后内容太长，请先缩短。"),true);
         field.value=combined;
         field.dispatchEvent(new Event("input",{bubbles:true}));
         if(note.reply_token){
@@ -391,17 +405,17 @@ export function tools({api,active,perform,remember,stored,error,compose,question
           selectionChanged();
         }
         shell.close();field.focus();
-        error("已填入消息，尚未发送。",true);
+        error(ui("Added to the message. Not sent yet.", "已填入消息，尚未发送。"),true);
         return;
       }
       if(note){
         if(bound&&bound===note.reply_token&&(!prior.text.includes(prior.formText)||
            JSON.stringify(prior.reply_slots)!==JSON.stringify(reply_slots)))
-          return tell("消息里已编辑这组回答。请先发送草稿或取消关联。",true);
+          return tell(ui("This answer is already in your draft. Send the draft or unlink the answer first.", "消息里已编辑这组回答。请先发送草稿或取消关联。"),true);
         if(!session.can_send || direct!==!!session.can_steer || (direct&&session.turn_token!==s.turn_token))
-          return tell("发送方式或当前轮次已变更，请重新打开问题。",true);
+          return tell(ui("The delivery method or turn changed. Reopen the question.", "发送方式或当前轮次已变更，请重新打开问题。"),true);
         if(preview&&previewValue!==reply){
-          showPreview();return tell("请核对原窗口将收到的单行消息，再提交。",true);
+          showPreview();return tell(ui("Check the single line that will go to the original window before submitting.", "请核对原窗口将收到的单行消息，再提交。"),true);
         }
         const reason=inputIssue(session,reply);
         if(reason)return tell(reason,true);
@@ -413,12 +427,12 @@ export function tools({api,active,perform,remember,stored,error,compose,question
           await perform(s,"answer",{question:prompt.id,answers});
         if(!isCurrent(s,g))return;
         if(["steered","accepted","submitted","queued","answered","blocked","draft"].includes(out?.status))shell.close();
-        else tell("未确认提交。请先核对原会话和回执，避免重复发送。",true);
+        else tell(ui("Delivery unconfirmed. Check the original session and the receipt before trying again.", "未确认提交。请先核对原会话和回执，避免重复发送。"),true);
       }catch(e){if(isCurrent(s,g))tell(e.message,true);}
       finally{submit.disabled=false;}
     };
-    const submit=button(note&&!direct&&!s.native?"排队发送":"提交回答",()=>respond(false),note?"question-send":"question-submit","solid");
-    const fill=note&&button(s.can_send?"填入消息":"带入终端",()=>respond(true),"question-draft","tool-chip");
+    const submit=button(note&&!direct&&!s.native?ui("Queue answer", "排队发送"):ui("Submit answer", "提交回答"),()=>respond(false),note?"question-send":"question-submit","solid");
+    const fill=note&&button(s.can_send?ui("Add to draft", "填入消息"):ui("Use in terminal", "带入终端"),()=>respond(true),"question-draft","tool-chip");
     if(preview)content.append(preview);
     content.append(el("div",{className:"tool-buttons question-actions"},count,fill,(!note||s.can_send)&&submit));
   }
@@ -434,14 +448,14 @@ export function tools({api,active,perform,remember,stored,error,compose,question
     const icon=photo?el("img",{src:preview+"?thumb=1",alt:"",loading:"lazy"}):
       el("span",{className:"file-ext",textContent:(file.name.split(".").pop()||"FILE").slice(0,4).toUpperCase()});
     const label=el("span",{},el("strong",{textContent:file.name}),el("small",{textContent:size(file.size)}));
-    const open=info.view?el("button",{type:"button",className:"file-open",ariaLabel:"预览 "+file.name,
+    const open=info.view?el("button",{type:"button",className:"file-open",ariaLabel:ui("Preview ", "预览 ")+file.name,
       onclick:()=>view(info)},icon,label):el("div",{className:"file-open"},icon,label);
-    return el("div",{className:"tool-file"},open,saveAction(info,"desk-link file-save","保存"));
+    return el("div",{className:"tool-file"},open,saveAction(info,"desk-link file-save",ui("Save", "保存")));
   }
   function openFiles(){
     const s=session;
     if(!s || frozen)return;
-    const g=show("files","会话文件",s);
+    const g=show("files",ui("Session files", "会话文件"),s);
     const here=()=>isCurrent(s,g);
     let picked=[],temp=[];
     const drop=()=>{temp.forEach(x=>URL.revokeObjectURL(x));temp=[];};
@@ -456,17 +470,17 @@ export function tools({api,active,perform,remember,stored,error,compose,question
         if(!packs.has(file.bundle))packs.set(file.bundle,[]);
         packs.get(file.bundle).push(file);
       }
-      if(packs.size)storedFiles.append(title("已传到电脑"));
+      if(packs.size)storedFiles.append(title(ui("Uploaded to PC", "已传到电脑")));
       for(const [id,items] of packs){
         const box=el("div",{className:"file-group"},...items.map(file=>download(s,file)));
         if(validBundle(id)){
           const ref=".wb-inbox/"+id;
-          const copy=chip("复制路径",async()=>{
-            try{await navigator.clipboard.writeText(ref);if(here())tell("已复制 "+ref);}
-            catch{if(here())tell("长按下方路径复制。");}
+          const copy=chip(ui("Copy path", "复制路径"),async()=>{
+            try{await navigator.clipboard.writeText(ref);if(here())tell(ui("Copied ", "已复制 ")+ref);}
+            catch{if(here())tell(ui("Press and hold the path below to copy it.", "长按下方路径复制。"));}
           });
           box.append(el("code",{textContent:ref}),el("div",{className:"tool-buttons"},copy,
-            (s.can_send||s.can_terminal)&&chip(s.can_send?"随消息发送":"带到终端",()=>{
+            (s.can_send||s.can_terminal)&&chip(s.can_send?ui("Attach to message", "随消息发送"):ui("Use in terminal", "带到终端"),()=>{
               attach(s,{bundle:id,count:items.length,version:s.version});
               if(s.can_send)shell.close();else openPad();
             })));
@@ -476,8 +490,8 @@ export function tools({api,active,perform,remember,stored,error,compose,question
     };
     if(s.can_files){
       const pick=el("input",{id:"file-pick",type:"file",multiple:true,hidden:true});
-      const choose=button("＋  选择照片或文件",()=>pick.click(),"file-select");
-      const store=button("传到此会话",async()=>{
+      const choose=button(ui("＋  Choose photos or files", "＋  选择照片或文件"),()=>pick.click(),"file-select");
+      const store=button(ui("Upload to this session", "传到此会话"),async()=>{
         if(frozen || uploading || !here() || !picked.length)return;
         const files=picked.slice();
         uploading=dismiss.disabled=choose.disabled=store.disabled=true;
@@ -486,18 +500,18 @@ export function tools({api,active,perform,remember,stored,error,compose,question
           const attachments=[];
           for(const file of files){
             if(!here())return;
-            tell("正在上传 "+(attachments.length+1)+" / "+files.length+" · "+file.name);
+            tell(ui("Uploading ", "正在上传 ")+(attachments.length+1)+" / "+files.length+" · "+file.name);
             const uploaded=await api("uploads?name="+encodeURIComponent(file.name),file);
-            if(!uploaded?.id)throw new Error("电脑未确认文件，未发送到任务。");
+            if(!uploaded?.id)throw new Error(ui("The PC hasn’t confirmed the upload. Nothing was sent to the task.", "电脑未确认文件，未发送到任务。"));
             attachments.push(uploaded.id);
           }
           if(!here())return;
           const out=await perform(s,"files",{attachments});
           if(!here() || !out || out.status!=="stored")return;
           picked=[];drawFiles();
-          tell("已存到电脑 · "+out.count+" 个文件");
-          receipt.replaceChildren(hint(s.can_send?"附件已选中，关闭后发消息或立即插话即可通知 AI。":
-            s.can_terminal?"打开终端带入文件路径，核对后按回车。":"文件已保存。该窗口没有消息通道，需要在电脑上告诉 AI 文件路径。"),
+          tell(ui("Saved on PC · ", "已存到电脑 · ")+out.count+ui(out.count===1?" file":" files", " 个文件"));
+          receipt.replaceChildren(hint(s.can_send?ui("Files attached. Close this panel and send a message to tell the AI.", "附件已选中，关闭后发消息或立即插话即可通知 AI。"):
+            s.can_terminal?ui("Insert the path in the terminal. Check it before pressing Enter.", "打开终端带入文件路径，核对后按回车。"):ui("Saved. This window can’t receive messages. Give the file path to the AI on the PC.", "文件已保存。该窗口没有消息通道，需要在电脑上告诉 AI 文件路径。")),
             el("code",{textContent:out.reference}));
           const fresh=await api("pc/"+s.key);
           if(here() && fresh.version===s.version){
@@ -517,83 +531,83 @@ export function tools({api,active,perform,remember,stored,error,compose,question
           let preview;
           if(/^image\/(jpeg|png|gif|webp)$/i.test(file.type)){
             const url=URL.createObjectURL(file);temp.push(url);
-            preview=el("img",{src:url,alt:"已选图片"});
+            preview=el("img",{src:url,alt:ui("Selected images", "已选图片")});
           }
-          list.append(el("div",{className:"tool-file"},preview||el("span",{textContent:"文件"}),
-            el("div",{},el("strong",{textContent:file.name}),hint(size(file.size))),chip("移除",()=>{picked.splice(i,1);drawFiles();})));
+          list.append(el("div",{className:"tool-file"},preview||el("span",{textContent:ui("Files", "文件")}),
+            el("div",{},el("strong",{textContent:file.name}),hint(size(file.size))),chip(ui("Remove", "移除"),()=>{picked.splice(i,1);drawFiles();})));
         });
         store.hidden=!picked.length;store.disabled=uploading;
-        store.textContent="传到此会话"+(picked.length?" · "+picked.length:"");
+        store.textContent=ui("Upload to this session", "传到此会话")+(picked.length?" · "+picked.length:"");
       }
       pick.onchange=()=>{
         const files=[...pick.files];pick.value="";
         if(!here()||uploading)return;
         if(picked.length+files.length>20 || files.some(x=>x.size>LIMIT || !x.size))
-          return tell("一次最多 20 个文件，每个文件需大于 0 B 且不超过 500 MB。",true);
+          return tell(ui("Choose up to 20 files. Each must be nonempty and no larger than 500 MB.", "一次最多 20 个文件，每个文件需大于 0 B 且不超过 500 MB。"),true);
         picked.push(...files);tell("");drawFiles();
       };
-      content.append(pick,choose,hint("先存入当前项目，再选择是否通知 AI。"),list,store,receipt);
+      content.append(pick,choose,hint(ui("Save the files in this project first, then choose whether to notify the AI.", "先存入当前项目，再选择是否通知 AI。")),list,store,receipt);
       drawFiles();
     }
     const output=el("div");
     const photos=pictures();
-    if(photos.length)content.append(title("对话中的图片"),...photos.map(f=>download(s,f)));
+    if(photos.length)content.append(title(ui("Images in this chat", "对话中的图片")),...photos.map(f=>download(s,f)));
     content.append(output,storedFiles);
     render();
     if(s.job_id&&!s.primary)api("jobs/"+s.job_id).then(job=>{
-      if(here())output.replaceChildren(title("任务产出"),...(job.files?.length?job.files.map(f=>download(s,f,true)):[hint("暂时没有输出文件。")]));
-    }).catch(()=>{if(here())output.replaceChildren(hint("暂时读不到任务产出。"));});
+      if(here())output.replaceChildren(title(ui("Task outputs", "任务产出")),...(job.files?.length?job.files.map(f=>download(s,f,true)):[hint(ui("No output files yet.", "暂时没有输出文件。"))]));
+    }).catch(()=>{if(here())output.replaceChildren(hint(ui("Can’t load task outputs right now.", "暂时读不到任务产出。")));});
   }
 
   function openPad(prepared=""){
     const s=session;
     if(!s?.can_terminal || frozen)return;
-    const g=show("pad","原终端",s);
+    const g=show("pad",ui("Original terminal", "原终端"),s);
     const here=()=>isCurrent(s,g);
     let frame=null,sending=false,serial=0,timer=0,previous="",paused=false,follow=null;
     const screen=el("div",{id:"pad-screen",tabIndex:0});
-    screen.setAttribute("aria-label","电脑当前终端画面");
-    const status=el("span",{id:"pad-state",textContent:"正在读取…"});
-    const wrap=button("换行",()=>{screen.classList.toggle("wrap");wrap.textContent=screen.classList.contains("wrap")?"原宽":"换行";},"","desk-link");
-    screen.classList.add("wrap");wrap.textContent="原宽";
-    const pause=button("暂停刷新",()=>{
-      paused=!paused;pause.textContent=paused?"继续刷新":"暂停刷新";
-      if(!paused)sync();else if(!follow){clearTimeout(timer);status.textContent="已暂停刷新";}
+    screen.setAttribute("aria-label",ui("Current PC terminal screen", "电脑当前终端画面"));
+    const status=el("span",{id:"pad-state",textContent:ui("Loading…", "正在读取…")});
+    const wrap=button(ui("Wrap", "换行"),()=>{screen.classList.toggle("wrap");wrap.textContent=screen.classList.contains("wrap")?ui("Full width", "原宽"):ui("Wrap", "换行");},"","desk-link");
+    screen.classList.add("wrap");wrap.textContent=ui("Full width", "原宽");
+    const pause=button(ui("Pause", "暂停刷新"),()=>{
+      paused=!paused;pause.textContent=paused?ui("Resume", "继续刷新"):ui("Pause", "暂停刷新");
+      if(!paused)sync();else if(!follow){clearTimeout(timer);status.textContent=ui("Paused", "已暂停刷新");}
     },"","desk-link");
-    const refresh=button("刷新",()=>sync(true),"","desk-link");
-    const field=el("input",{id:"pad-text",type:"text",placeholder:"输入到当前终端，回车另按",maxLength:1500,autocomplete:"off",spellcheck:false});
-    if(prepared){field.value=prepared;tell("答案已带入，请核对终端画面。尚未输入或提交。");}
+    const refresh=button(ui("Refresh", "刷新"),()=>sync(true),"","desk-link");
+    const field=el("input",{id:"pad-text",type:"text",placeholder:ui("Type here. Press Enter separately.", "输入到当前终端，回车另按"),maxLength:1500,autocomplete:"off",spellcheck:false});
+    if(prepared){field.value=prepared;tell(ui("Answer ready for review. It hasn’t been typed or submitted yet.", "答案已带入，请核对终端画面。尚未输入或提交。"));}
     field.setAttribute("autocapitalize","off");
-    field.setAttribute("aria-label","原终端输入");
+    field.setAttribute("aria-label",ui("Terminal input", "原终端输入"));
     const keys=[];
     function key(text,code,id=""){
       const node=button(text,()=>press(code),id);
       node.dataset.padKey=code;
       keys.push(node);return node;
     }
-    const answer=key("打开待答问题  ⇧ ←","shift_left","pad-answer");
-    const prompt=key("回到输入框  ⇧ →","shift_right","pad-prompt");
-    const now=key("立即发送排队消息","claude_send_now","pad-now");
+    const answer=key(ui("Open question  ⇧ ←", "打开待答问题  ⇧ ←"),"shift_left","pad-answer");
+    const prompt=key(ui("Back to prompt  ⇧ →", "回到输入框  ⇧ →"),"shift_right","pad-prompt");
+    const now=key(ui("Send queued messages now", "立即发送排队消息"),"claude_send_now","pad-now");
     let requested=false;
     answer.hidden=prompt.hidden=now.hidden=true;
-    const type=key("输入","type","pad-type");
+    const type=key(ui("Type", "输入"),"type","pad-type");
     const nav=el("div",{className:"pad-keys"},
-         key("Esc","escape"),key("↑","up"),key("Tab","tab"),key("回车 ↵","enter"),
-         key("←","left"),key("↓","down"),key("→","right"),key("空格","space"));
-    const more=el("details",{className:"pad-extra"},el("summary",{textContent:"更多快捷键"}),
+         key("Esc","escape"),key("↑","up"),key("Tab","tab"),key(ui("Enter ↵", "回车 ↵"),"enter"),
+         key("←","left"),key("↓","down"),key("→","right"),key(ui("Space", "空格"),"space"));
+    const more=el("details",{className:"pad-extra"},el("summary",{textContent:ui("More keys", "更多快捷键")}),
       el("div",{className:"pad-keys"},
         ...[["⇧ Tab","shift_tab"],["⇧ ←","shift_left"],["⇧ →","shift_right"],["⇧ ↵","shift_enter"],
-           ["退格","backspace"],["删除","delete"],["Home","home"],["End","end"],["PgUp","page_up"],["PgDn","page_down"],
+           [ui("Backspace", "退格"),"backspace"],[ui("Delete", "删除"),"delete"],["Home","home"],["End","end"],["PgUp","page_up"],["PgDn","page_down"],
            ...Array.from("acdeghijklnoprtuwxy",k=>["Ctrl "+k.toUpperCase(),"ctrl_"+k])].map(([label,k])=>key(label,k))));
-    const fill=button("带入刚传的文件",()=>{
-      if(batch)field.value=(field.value.trim()||"请查看我传的文件")+" .wb-inbox/"+batch.bundle+"/";
+    const fill=button(ui("Insert uploaded file path", "带入刚传的文件"),()=>{
+      if(batch)field.value=(field.value.trim()||ui("Please review the files I uploaded", "请查看我传的文件"))+" .wb-inbox/"+batch.bundle+"/";
       enable();field.focus();
     },"pad-attach","desk-link");
     fill.hidden=!batch;
     content.append(el("div",{className:"pad-top"},status,wrap,pause,refresh),screen,answer,prompt,now,nav,
        el("div",{className:"pad-write"},field,type),fill,more,
-       hint(s.agent==="codex"?"这里显示当前画面。之前的问题请回「提醒」查看。只有终端提供选项时，用方向键选择，回车确认。":
-                               "所有按键只发给当前 CLI。文字输入后请查看回显，再按回车提交。"));
+       hint(s.agent==="codex"?ui("This is the current screen. See Alerts for earlier questions. If the terminal offers choices, use the arrow keys and press Enter to confirm.", "这里显示当前画面。之前的问题请回「提醒」查看。只有终端提供选项时，用方向键选择，回车确认。"):
+                               ui("Keys go only to this CLI. Check the text in the terminal before pressing Enter.", "所有按键只发给当前 CLI。文字输入后请查看回显，再按回车提交。")));
     const enable=()=>{
       for(const btn of keys)btn.disabled=sending||frozen||!frame||frame.pending||(btn===type&&!field.value)
         ||(btn===now&&(!!field.value||requested));
@@ -651,7 +665,7 @@ export function tools({api,active,perform,remember,stored,error,compose,question
       try{
         const data=await api("pc/"+s.key+"/screen");
         if(!here()||request!==serial)return;
-        if(data.version!==s.version || !Array.isArray(data.rows) || !data.frame)throw new Error("目标已变化，请重新打开会话。");
+        if(data.version!==s.version || !Array.isArray(data.rows) || !data.frame)throw new Error(ui("The target changed. Reopen this session.", "目标已变化，请重新打开会话。"));
         frame=data;paint(data);
         answer.hidden=s.agent!=="codex"||!data.question||!!data.answering;
         prompt.hidden=s.agent!=="codex"||!data.can_return_to_prompt;
@@ -671,27 +685,27 @@ export function tools({api,active,perform,remember,stored,error,compose,question
             : echoes(data,follow.echo)>follow.before&&(follow.echo.length>3||++follow.reads>=2));
           if(shown)follow=null;
           else if(performance.now()>=follow.until){
-            if(reading&&!data.answering)tell("已按 ⇧ ←，还没看到题目。请刷新并核对终端。");
-            if(follow.kind==="echo")tell("已输入，暂未看到完整回显。请刷新核对，避免重复输入。");
+            if(reading&&!data.answering)tell(ui("Sent ⇧ ← but the question hasn’t appeared. Refresh to check the terminal.", "已按 ⇧ ←，还没看到题目。请刷新并核对终端。"));
+            if(follow.kind==="echo")tell(ui("Text entered. The full text isn’t visible yet. Refresh before typing it again.", "已输入，暂未看到完整回显。请刷新核对，避免重复输入。"));
             follow=null;
           }else if(!fastKey)frame=null;
         }
-        status.textContent=follow?(follow.kind==="question"?"正在打开问题…":"等待回显…"):
-          data.pending?"暂不可输入，请刷新":data.answering?"正在答题":paused?"已暂停刷新":data.question?"有待答问题":"已连接";
+        status.textContent=follow?(follow.kind==="question"?ui("Opening question…", "正在打开问题…"):ui("Waiting for screen…", "等待回显…")):
+          data.pending?ui("Input unavailable. Refresh to check.", "暂不可输入，请刷新"):data.answering?ui("Answering", "正在答题"):paused?ui("Paused", "已暂停刷新"):data.question?ui("Question waiting", "有待答问题"):ui("Connected", "已连接");
         if(message.dataset.network==="1"){tell("");delete message.dataset.network;}
       }catch(e){
         if(!here()||request!==serial)return;
         frame=null;follow=null;previous="";screen.replaceChildren();answer.hidden=prompt.hidden=now.hidden=true;
-        status.textContent="未连接";tell(e.message,true);message.dataset.network="1";
+        status.textContent=ui("Disconnected", "未连接");tell(e.message,true);message.dataset.network="1";
       }finally{
         if(here()&&request===serial){enable();plan();}
       }
     }
     async function press(code){
       if(!here()||!frame||frozen||frame.pending||sending)return;
-      if(code==="ctrl_c"&&!confirm("向 "+caption(s)+" 发送 Ctrl+C？这可能停止任务或退出 CLI。"))return;
+      if(code==="ctrl_c"&&!confirm(ui("Send Ctrl+C to ", "向 ")+caption(s)+ui("? This could stop the task or exit the CLI.", " 发送 Ctrl+C？这可能停止任务或退出 CLI。")))return;
       if(code==="claude_send_now"&&(s.agent!=="claude"||!frame.can_send_queued||requested||field.value||
-        !confirm(caption(s)+" 将立即处理已排队的消息，可能打断当前工作。继续吗？")))return;
+        !confirm(caption(s)+ui(" will process queued messages now. This may interrupt the current work. Continue?", " 将立即处理已排队的消息，可能打断当前工作。继续吗？"))))return;
       const text=code==="type"?field.value:"";
       if(code==="type"&&!text)return;
       const token=frame.frame,opening=code==="shift_left"&&frame.question&&s.agent==="codex";
@@ -700,23 +714,23 @@ export function tools({api,active,perform,remember,stored,error,compose,question
       try{
         const out=await perform(s,"key",{key:code,frame:token,...(text?{text}:{})});
         if(!here())return;
-        if(code==="enter"&&out?.status==="pressed")tell("已按回车，请核对终端。");
+        if(code==="enter"&&out?.status==="pressed")tell(ui("Enter pressed. Check the terminal.", "已按回车，请核对终端。"));
         if(out?.status==="typed"){
-          field.value="";tell("已输入。请检查回显，再按回车。");
+          field.value="";tell(ui("Text entered. Check it, then press Enter.", "已输入。请检查回显，再按回车。"));
           if(paused)follow={kind:echo?"echo":"key",echo,before,reads:0,until:performance.now()+2600};
           if(batch&&text.includes(batch.bundle)){attach(s,null);fill.hidden=true;}
         }else if(code==="claude_send_now"&&out?.status==="pressed"){
           requested=now.hidden=true;
-          tell("已按立即发送快捷键。若还有排队消息，点「刷新」核对。");
+          tell(ui("Shortcut sent. If messages are still queued, tap Refresh to check.", "已按立即发送快捷键。若还有排队消息，点「刷新」核对。"));
           if(paused)follow={kind:"key",reads:0,until:performance.now()+2600};
         }else if(opening&&out?.status==="pressed"){
           follow={kind:"question",until:performance.now()+2600};
-          status.textContent="正在打开问题…";
+          status.textContent=ui("Opening question…", "正在打开问题…");
         }else if(paused&&out?.status==="pressed"){
           follow={kind:"key",reads:0,until:performance.now()+2600};
-        }else if(!out)tell("按键未确认，请先核对终端。",true);
+        }else if(!out)tell(ui("Keypress unconfirmed. Check the terminal first.", "按键未确认，请先核对终端。"),true);
       }catch(e){
-        if(here())tell(e.message+(text&&e.status===409?" 文字已保留。":""),true);
+        if(here())tell(e.message+(text&&e.status===409?ui(" Your text is still here.", " 文字已保留。"):""),true);
       }
       finally{
         if(here()){

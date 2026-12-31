@@ -1,3 +1,5 @@
+import { language } from "./locale.js";
+import { feedback } from "./feedback.js";
 // 小工具。文字一律走 textContent，绝不拼 HTML。
 export function h(tag, props = {}, ...kids) {
   const el = document.createElement(tag);
@@ -19,9 +21,12 @@ export function rich(text) {
 
 export async function api(path, body) {
   const r = await fetch(path, body === undefined ? {} :
-    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    { method: "POST", headers: { "Content-Type": "application/json", "X-Workbench-Language": language }, body: JSON.stringify(body) });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : `请求失败（${r.status}）`);
+  if (!r.ok) {
+    const detail = typeof data.detail === "string" ? data.detail : (language === "en" ? `Request failed (${r.status})` : `请求失败（${r.status}）`);
+    throw Object.assign(new Error(feedback(detail)), { detail });
+  }
   return data;
 }
 
@@ -36,7 +41,7 @@ export function toast(text) {
 
 export function clock(ts) {
   const d = new Date(ts * 1000), time = { hour12: false, hour: "2-digit", minute: "2-digit" };
-  return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString("zh-CN", time) : d.toLocaleString("zh-CN", { month: "numeric", day: "numeric", ...time });
+  return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString(language, time) : d.toLocaleString(language, { month: "numeric", day: "numeric", ...time });
 }
 
 const LANG = { py: "python", js: "javascript", mjs: "javascript", ts: "typescript", tsx: "typescript", jsx: "javascript", sh: "bash", ps1: "powershell",

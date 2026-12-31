@@ -87,7 +87,14 @@ def create_app(cfg, data_dir, home, *, gateway=None) -> FastAPI:
                 return denied
         elif request.headers.get("host") not in hosts or (request.method != "GET" and origin is not None and origin not in origins):
             return JSONResponse({"detail": "只接受本机页面的请求"}, 403)
-        resp = await call_next(request)
+        # Never interpolate a client-supplied header into a prompt or share it
+        # with the next browser. Background work inherits its own context.
+        selected = "en" if request.headers.get("X-Workbench-Language") == "en" else "zh-CN"
+        preference = prompts.language.set(selected)
+        try:
+            resp = await call_next(request)
+        finally:
+            prompts.language.reset(preference)
         resp.headers["Content-Security-Policy"] = CSP
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers.setdefault("Cache-Control", "no-cache")
@@ -136,11 +143,11 @@ def create_app(cfg, data_dir, home, *, gateway=None) -> FastAPI:
         return store.events(rid, session_id=session_id, before=None if before_ts is None else (before_ts, before_id))
 
     @app.get("/api/repos/{rid}/stream")
-    async def stream(rid: str):
+    async def stream(rid: str, language: str = "zh-CN"):
         need(rid)
 
         async def gen():
-            q = hub.subscribe(rid)
+            q = hub.subscribe(rid, "en" if language == "en" else "zh-CN")
             try:
                 yield "event: ready\ndata: {}\n\n"
                 while True:
@@ -228,30 +235,33 @@ def create_app(cfg, data_dir, home, *, gateway=None) -> FastAPI:
     async def build_map(rid: str):
         need(rid)
         learner = Learner(store, rid)
-        return await start(rid, "更新学习地图" if store.concepts(rid) else "建学习地图", said="", mode="map", prompt=prompts.map_prompt(learner))
+        label = prompts.ui("Update the learning map", "更新学习地图") if store.concepts(rid) else prompts.ui("Build a learning map", "建学习地图")
+        return await start(rid, label, said="", mode="map", prompt=prompts.map_prompt(learner))
 
     @app.post("/api/repos/{rid}/learn/quiz")
     async def quiz(rid: str, body: ConceptIn = ConceptIn()):
         c = pick(rid, body.concept)
         nothing_pending(rid)
-        return await start(rid, f"考考我：{c['name']}", said="", mode="quiz", prompt=prompts.quiz_prompt(c))
+        label = prompts.ui(f"Quiz me on {c['name']}", f"考考我：{c['name']}")
+        return await start(rid, label, said="", mode="quiz", prompt=prompts.quiz_prompt(c))
 
     @app.post("/api/repos/{rid}/learn/teach")
     async def teach(rid: str, body: ConceptIn = ConceptIn()):
         c = pick(rid, body.concept)
-        return pose(rid, c["key"], "teach", prompts.TEACH_Q.format(name=c["name"]), "teach")
+        return pose(rid, c["key"], "teach", prompts.pick("TEACH_Q").format(name=c["name"]), "teach")
 
     @app.post("/api/repos/{rid}/learn/predict")
     async def predict(rid: str):
         need(rid)
         if time.time() - store.last_agent_event(rid) > WATCHING_S:
             raise HTTPException(409, "最近十分钟没有 agent 在这个 repo 里干活，没有下一步可猜")
-        return pose(rid, None, "predict", prompts.PREDICT_Q, "predict")
+        return pose(rid, None, "predict", prompts.pick("PREDICT_Q"), "predict")
 
     @app.post("/api/repos/{rid}/learn/sheet")
     async def make_sheet(rid: str, body: ConceptIn):
         c = pick(rid, body.concept)
-        return await start(rid, f"把「{c['name']}」压成一页速查表", said="", mode="sheet", prompt=prompts.sheet_prompt(c))
+        label = prompts.ui(f"Make a quick reference for “{c['name']}”", f"把「{c['name']}」压成一页速查表")
+        return await start(rid, label, said="", mode="sheet", prompt=prompts.sheet_prompt(c))
 
     @app.post("/api/repos/{rid}/learn/probing")
     def probing(rid: str, body: SwitchIn):
@@ -289,7 +299,8 @@ def create_app(cfg, data_dir, home, *, gateway=None) -> FastAPI:
         learner, p = need_probe(rid, probe_id)
         if p["status"] != "answered":
             raise HTTPException(409, "这道题现在不用判")
-        return await judge(rid, learner, p, "对答案" if p["kind"] == "predict" else "再判一次")
+        label = prompts.ui("Check answer", "对答案") if p["kind"] == "predict" else prompts.ui("Grade again", "再判一次")
+        return await judge(rid, learner, p, label)
 
     @app.post("/api/repos/{rid}/probes/{probe_id}/void")
     async def void(rid: str, probe_id: int):

@@ -1,6 +1,7 @@
+import { ui } from "./locale.js";
 /* Unlocking with Face ID (or Windows Hello and the like). Browsers allow it only on https. */
 export const supported = location.protocol === "https:" && !!window.PublicKeyCredential;
-export const label = /iPhone/.test(navigator.userAgent) ? "Face ID" : "a passkey";
+export const label = () => /iPhone/.test(navigator.userAgent) ? "Face ID" : ui("a passkey", "通行密钥");
 export const deviceReady = () => supported && PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().catch(() => false);
 
 const bytes = (text) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));

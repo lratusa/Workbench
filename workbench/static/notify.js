@@ -1,3 +1,4 @@
+import { ui } from "./locale.js";
 /* Notifications when a job ends or needs an answer. iPhones allow them only for an app added to the Home Screen. */
 const iPhone = /iPhone|iPad/.test(navigator.userAgent);
 const possible = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
@@ -18,9 +19,9 @@ export const current = async () => possible ? (await worker)?.pushManager.getSub
 
 /* Must follow a tap directly: the key is fetched beforehand. */
 export async function turnOn(key) {
-  if (await Notification.requestPermission() !== "granted") throw new Error("请在手机设置中允许接收通知。");
+  if (await Notification.requestPermission() !== "granted") throw new Error(ui("Allow notifications in your phone settings.", "请在手机设置中允许接收通知。"));
   const wanted = { userVisibleOnly: true, applicationServerKey: bytes(key) }, ready = await worker;
-  if (!ready?.active) throw new Error("请等几秒后再开启提醒。");
+  if (!ready?.active) throw new Error(ui("Wait a few seconds before enabling notifications.", "请等几秒后再开启提醒。"));
   const old = await ready.pushManager.getSubscription();
   if (old && !same(old.options.applicationServerKey, wanted.applicationServerKey)) await old.unsubscribe();
   return (await ready.pushManager.subscribe(wanted)).toJSON();

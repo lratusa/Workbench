@@ -5,9 +5,9 @@ import logging
 import tempfile
 import time
 
+from . import prompts
 from .events import Event
 from .mcp import format_event
-from .prompts import DIGEST
 
 log = logging.getLogger(__name__)
 MAX_PROMPT = 30_000
@@ -31,12 +31,15 @@ class Digester:
             turn = events[ends[-2] + 1 if len(ends) > 1 else 0:ends[-1]]
             if not any(e["kind"] == "tool_call" for e in turn) or self.store.digest_exists(rid, session_id, end["id"]):
                 return
+            preference = prompts.language.set(self.hub.viewer_language(rid))
             try:
-                text = await self.summarize(DIGEST.format(events=self._material(turn)))
+                text = await self.summarize(prompts.digest_prompt(self._material(turn)))
             except Exception as e:
                 log.warning("digest: %s", e)
                 self.hub.publish(rid, "watch_error", {"text": f"这一轮的小结没写成：{e}"})
                 return
+            finally:
+                prompts.language.reset(preference)
             row = self.store.add_event(rid, Event(end["ts"] + 0.001, "teach", session_id, "digest", text=text,
                                                   raw_file=f"digest:{session_id}", raw_offset=end["id"]))
             if row:
@@ -56,7 +59,7 @@ class Digester:
 
     async def summarize(self, prompt: str) -> str:
         cmd = [*self.cfg.claude_cmd, "-p", "--restricted", "--strict-mcp-config", "--no-session-persistence", "--tools", "",
-               "--system-prompt", "你只写简短、准确的中文小结。", "--model", self.cfg.digest_model, "--output-format", "json"]
+               "--system-prompt", prompts.pick("DIGEST_SYSTEM"), "--model", self.cfg.digest_model, "--output-format", "json"]
         proc = await asyncio.create_subprocess_exec(*cmd, cwd=tempfile.gettempdir(), stdin=asyncio.subprocess.PIPE,
                                                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         try:

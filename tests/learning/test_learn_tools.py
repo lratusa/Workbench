@@ -197,6 +197,12 @@ def test_renamed_key_with_history_is_questioned_once(mapped):
     assert not err and mapped.learner.concept("renamed")
 
 
+def test_question_limit_leaves_room_for_an_english_sentence(mapped):
+    text, err = call(mapped, "ask_check", concept="c1", question="w" * 321, expected="e")
+    assert err and "320" in text and not mapped.learner.probes()
+    assert not call(mapped, "ask_check", concept="c1", question="w" * 320, expected="e")[1]
+
+
 def test_long_questions_are_sent_back(mapped):
     text, err = call(mapped, "ask_check", concept="c1", question="长" * 161, expected="e")
     assert err and "160" in text and not mapped.learner.probes()

@@ -1,3 +1,4 @@
+import { ui } from "./locale.js";
 /* Agents answer in Markdown. `parse` turns it into plain data; `markdown` turns that into elements.
    Everything is added as text, never as HTML, and only http(s) links become links. */
 
@@ -143,7 +144,7 @@ function build(node) {
     scroll.className = "scroll";
     scroll.tabIndex = 0;
     scroll.setAttribute("role", "region");
-    scroll.setAttribute("aria-label", "表格，较宽时可左右滑动");
+    scroll.setAttribute("aria-label", ui("Table. Swipe sideways to see more.", "表格，较宽时可左右滑动"));
     scroll.append(made);
     return scroll;
   }

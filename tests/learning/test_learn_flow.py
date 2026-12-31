@@ -1,7 +1,9 @@
 import json
+import re
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -54,6 +56,87 @@ def w(tmp_path, monkeypatch):
         yield World(c, app, c.post("/api/repos", json={"path": str(tmp_path / "repo")}).json()["id"], tmp_path / "fake.log")
 
 
+def test_workbench_language_is_per_turn_and_never_rewrites_user_input(w):
+    original = "打开待答问题 / Send"
+    for pref in ("en", "zh-CN", "en injected text"):
+        w.c.headers.update({"X-Workbench-Language": pref})
+        w.ask(original)
+    runs = [json.loads(line) for line in w.log.read_text(encoding="utf8").splitlines()]
+    systems = [r["argv"][r["argv"].index("--system-prompt") + 1] for r in runs]
+    assert "in English" in systems[0] and "用中文给" not in systems[0]
+    assert "用中文给" in systems[1] and systems[2] == systems[1]
+    assert all("injected text" not in t for t in systems)
+    assert [m["text"] for m in w.get("/state")["messages"] if m["role"] == "user"] == [original] * 3
+    assert all(p.endswith(original) for p in w.prompts())
+    # --resume keeps the first system prompt, so every turn has to carry the choice itself.
+    assert ["will see this turn in English" in p for p in w.prompts()] == [True, False, False]
+    assert ["给用户看的内容都用中文" in p for p in w.prompts()] == [False, True, True]
+
+
+def test_workbench_localizes_learning_actions_and_probes(w):
+    w.c.headers["X-Workbench-Language"] = "en"
+    assert w.post("/learn/map").status_code == 200
+    w.idle()
+    assert "名称用中文" not in w.prompts()[-1]
+    assert w.get("/state")["messages"][0]["text"] == "Build a learning map"
+    w.map()
+    assert w.post("/learn/teach", concept="c1").status_code == 200
+    assert "in your own words" in w.learner.probes()[-1]["question"]
+
+
+def test_english_prompts_have_no_chinese_instructions(w):
+    """A Chinese user prompt under an English system prompt makes the tutor drift back to Chinese."""
+    han = re.compile(r"[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]")
+    concept = {"key": "c1", "name": "Queue", "state": "shaky",
+               "evidence": [{"result": "wrong", "note": "Why?", "quote": "Because"}]}
+    probe = {"question": "Why?", "expected": "", "confidence": 3, "answer": "No idea", "kind": "teach"}
+    event = {"id": 1, "ts": 1.0, "source": "claude", "session_id": "s1", "kind": "tool_call", "tool": "Edit",
+             "files": [], "text": "edit", "diff": "", "call_id": None}
+
+    class Known:
+        rid = "r"
+        store = SimpleNamespace(concepts=lambda rid: [concept], shared_concepts=lambda rid: [concept],
+                                events=lambda *a, **k: [event])
+
+    overview = {"has_map": True, "level": 2, "concepts": [{**concept, "state": state} for state in prompts.STATES]}
+
+    def everything():
+        yield prompts.pick("TUTOR").format(repo="demo")
+        yield prompts.pick("REPLY_IN")
+        yield prompts.map_prompt(Known)
+        yield prompts.sheet_prompt(concept)
+        yield prompts.sheet_prompt({**concept, "evidence": []})
+        yield prompts.step_prompt(Known.store, "r", event, "What is this?")
+        yield prompts.digest_prompt("edit")
+        yield prompts.pick("DIGEST_SYSTEM")
+        yield prompts.pick("TEACH_Q").format(name="Queue")
+        yield prompts.pick("PREDICT_Q")
+        for state in prompts.STATES:
+            yield prompts.quiz_prompt({**concept, "state": state})
+        for sure in prompts.SURE:
+            for events in ([], [event]):
+                yield prompts.grade_prompt({**probe, "confidence": sure}, concept if events else None, events)
+        for mode in ("chat", "answer", "quiz"):
+            for may_ask in (True, False):
+                yield prompts.learning_block(overview, mode, may_ask, {"question": "Why?"})
+
+    chinese = list(everything())
+    token = prompts.language.set("en")
+    try:
+        english = list(everything())
+    finally:
+        prompts.language.reset(token)
+    assert all(han.search(text) for text in chinese)
+    assert [text for text in english if han.search(text)] == []
+    assert not any(re.search(r"\{\w+\}", text) for text in chinese + english)
+    # The answer has not been judged yet when this goes out.
+    assert not any("were very sure but wrong" in text for text in english)
+    # Tool names are part of the protocol in both languages.
+    for a, b in zip(chinese, english, strict=True):
+        names = r"\b(?:set_learning_map|ask_check|grade_check|record_signal|save_sheet)\b"
+        assert set(re.findall(names, a)) == set(re.findall(names, b)), b
+
+
 def test_cadence(w):
     w.map()
     for _ in range(4):
@@ -84,7 +167,7 @@ def test_no_probe_when_switched_off(w):
 def test_no_learning_talk_before_there_is_a_map(w):
     for _ in range(5):
         w.ask()
-    assert all(p == "你好" for p in w.prompts())
+    assert all(p == prompts.REPLY_IN + "你好" for p in w.prompts())
     for path in ("/learn/quiz", "/learn/teach"):
         assert w.post(path).status_code == 409
 

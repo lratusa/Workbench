@@ -30,6 +30,8 @@ async function exercise(browser,origin) {
   const context = await browser.newContext({serviceWorkers:"block", locale:"zh-CN",
     viewport:desktop?{width:1100,height:800}:{width:390,height:844},hasTouch:!desktop, isMobile:!desktop,
     ...desktop?{}:{userAgent:"Mozilla/5.0 ("+apple+") AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 "+suffix}});
+  // This suite checks the Chinese controls. The language suite covers a fresh English install.
+  await context.addInitScript(()=>localStorage.setItem("workbench-language","zh-CN"));
   const errors = [], escaped = [], downloads = [], requests = [];
   let locked=false, release, delayShare=false, delayPhoto=false, failImage=false;
   await context.route("**/*", async route=>{

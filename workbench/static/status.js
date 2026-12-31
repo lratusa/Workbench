@@ -1,23 +1,29 @@
+import { ui, language, onLanguageChange } from "./locale.js";
+import { feedback } from "./feedback.js";
 /* On-screen only. The tiny reachability probe is independent of CPU/GPU sampling
    and the conversation poll. Do not persist readings or send them to third parties. */
 import { $, el } from "./dom.js";
 
 const valid=v=>Number.isFinite(v)&&v>=0;
 const text=(tag,label,cls="")=>el(tag,{className:cls,textContent:label});
-const numbers=new Intl.NumberFormat("zh-CN",{maximumFractionDigits:1});
+let numbers=new Intl.NumberFormat(language,{maximumFractionDigits:1});
 const fmt=v=>numbers.format(v);
 const pct=v=>valid(v)?Math.round(v)+"%":"—";
 const gb=v=>valid(v)?fmt(v/2**30):"—";
-const speed=v=>!valid(v)?"采样中":v>=2**30?fmt(v/2**30)+" GB/s":v>=2**20?fmt(v/2**20)+" MB/s":
+const speed=v=>!valid(v)?ui("Sampling", "采样中"):v>=2**30?fmt(v/2**30)+" GB/s":v>=2**20?fmt(v/2**20)+" MB/s":
   v>=1024?fmt(v/1024)+" KB/s":Math.round(v)+" B/s";
 const latency=n=>valid(n)?Math.max(1,Math.round(n))+" ms":"—";
-const clock=new Intl.DateTimeFormat("zh-CN",{hour12:false,hour:"2-digit",minute:"2-digit",second:"2-digit"});
+let clock=new Intl.DateTimeFormat(language,{hour12:false,hour:"2-digit",minute:"2-digit",second:"2-digit"});
+onLanguageChange(() => {
+  numbers=new Intl.NumberFormat(language,{maximumFractionDigits:1});
+  clock=new Intl.DateTimeFormat(language,{hour12:false,hour:"2-digit",minute:"2-digit",second:"2-digit"});
+});
 const stamp=n=>clock.format(n);
 function set(node,value){if(node.textContent!==value)node.textContent=value;}
 function uptime(seconds){
   if(!valid(seconds))return "—";
   const d=Math.floor(seconds/86400),h=Math.floor(seconds/3600)%24,m=Math.floor(seconds/60)%60;
-  return (d?d+" 天 ":"")+(h||d?h+" 小时 ":"")+m+" 分钟";
+  return (d?d+ui(" d ", " 天 "):"")+(h||d?h+ui(" hr ", " 小时 "):"")+m+ui(" min", " 分钟");
 }
 function icon(tag,attrs){
   const node=document.createElementNS("http://www.w3.org/2000/svg",tag);
@@ -70,20 +76,20 @@ function cell(name,chart=null){
 const signal=()=>el("span",{className:"machine-dot",ariaHidden:"true"});
 const memoryLoad=g=>g?.total>0&&valid(g.used)?100*g.used/g.total:null;
 const rate=(n,starting)=>valid(n)||starting?speed(n):"—";
-const loads=[["cpu","CPU",85],["ram","内存",85],["gpu","GPU",90],["vram","显存",90]];
+const loads=()=>[["cpu","CPU",85],["ram",ui("RAM", "内存"),85],["gpu","GPU",90],["vram",ui("VRAM", "显存"),90]];
 
 // Use the same sample and units on the project list, task, and live terminal.
 // These are buttons, never links that could navigate away from a pending answer.
 function overview(id,compact){
   const button=el("button",{id,type:"button",className:"machine-overview"+(compact?" compact":"")});
   const label=text("span","","machine-condition");
-  const top=el("span",{className:"machine-caption"},signal(),text("strong","电脑状态"),label,text("span","详情 ›","machine-more"));
+  const top=el("span",{className:"machine-caption"},signal(),text("strong",ui("PC status", "电脑状态")),label,text("span",ui("Details ›", "详情 ›"),"machine-more"));
   const link=el("b"),down=el("b"),up=el("b"),message=text("span","","machine-message");
   const network=el("span",{className:"machine-transfer"},
-    el("span",{},compact&&signal(),text("small","往返"),link),
-    el("span",{},text("small",compact?"↓":"↓ 下载"),down),
-    el("span",{},text("small",compact?"↑":"↑ 上传"),up),message);
-  const cells=loads.map(([key,title,limit])=>{
+    el("span",{},compact&&signal(),text("small",ui("RTT", "往返")),link),
+    el("span",{},text("small",compact?"↓":ui("↓ In", "↓ 下载")),down),
+    el("span",{},text("small",compact?"↑":ui("↑ Out", "↑ 上传")),up),message);
+  const cells=loads().map(([key,title,limit])=>{
     const value=el("b"),bar=compact?null:meter(title);
     if(bar)bar.setAttribute("aria-hidden","true");
     const cell=el("span",{},text("small",title),value,bar);
@@ -114,37 +120,37 @@ function overview(id,compact){
     button.classList.toggle("without-load",!live);
     const attention=compact&&live&&state.split(" · ").filter(t=>/刷新慢|刷新失败|状态读取慢|磁盘余量低|延迟未测得|秒前/.test(t)).join(" · ");
     resources.hidden=!live;message.hidden=!!live&&!attention;
-    set(message,live?attention||"":compact?state+" ›":state==="服务待更新"?"请在电脑上更新手机工作台":"等待读数");
-    button.setAttribute("aria-label",["查看电脑状态",state,"连接往返 "+latency(ping),
-      ...(live?["下载 "+rx,"上传 "+tx,...details]:[])].join("，"));
+    set(message,live?attention||"":compact?state+" ›":state===ui("Update needed", "服务待更新")?ui("Update the phone service on the PC", "请在电脑上更新手机工作台"):ui("Waiting for data", "等待读数"));
+    button.setAttribute("aria-label",[ui("View PC status", "查看电脑状态"),state,ui("Round trip ", "连接往返 ")+latency(ping),
+      ...(live?[ui("Download ", "下载 ")+rx,ui("Upload ", "上传 ")+tx,...details]:[])].join(ui(", ", "，")));
   }};
 }
 
 const slowRead=(ping,reading)=>valid(reading)&&reading>=900&&(!valid(ping)||reading-ping>=500);
 function dashboardStatus(data,ping,reading){
   const issues=[];
-  if(ping>=450)issues.push("往返偏慢");
-  if(slowRead(ping,reading))issues.push("状态读取慢");
-  if(data?.cpu>=85)issues.push("CPU 繁忙");
-  if(data?.memory?.percent>=85)issues.push("内存紧张");
-  if(data?.gpu?.percent>=90)issues.push("GPU 繁忙");
-  if(data?.gpu?.total>0&&data.gpu.used>=data.gpu.total*.9)issues.push("显存紧张");
-  if(data?.volumes?.some(v=>v.percent>=95))issues.push("磁盘余量低");
+  if(ping>=450)issues.push(ui("High latency", "往返偏慢"));
+  if(slowRead(ping,reading))issues.push(ui("Slow status check", "状态读取慢"));
+  if(data?.cpu>=85)issues.push(ui("CPU busy", "CPU 繁忙"));
+  if(data?.memory?.percent>=85)issues.push(ui("Low RAM", "内存紧张"));
+  if(data?.gpu?.percent>=90)issues.push(ui("GPU busy", "GPU 繁忙"));
+  if(data?.gpu?.total>0&&data.gpu.used>=data.gpu.total*.9)issues.push(ui("Low VRAM", "显存紧张"));
+  if(data?.volumes?.some(v=>v.percent>=95))issues.push(ui("Low disk space", "磁盘余量低"));
   return issues;
 }
 
 function guidance(live,ping,reading){
   if(!live||!valid(ping))return "";
-  if(slowRead(ping,reading))return "状态读取慢，明显超过连接往返时间。身份核验和电脑采样也会增加等待时间。";
+  if(slowRead(ping,reading))return ui("Reading PC status took longer than the round trip. Sign-in checks and collecting the readings can add time.", "状态读取慢，明显超过连接往返时间。身份核验和电脑采样也会增加等待时间。");
   const cpu=live.cpu>=85,ram=live.memory?.percent>=85;
-  const busy=[cpu&&"CPU",ram&&"内存"].filter(Boolean).join("、");
+  const busy=[cpu&&"CPU",ram&&ui("RAM", "内存")].filter(Boolean).join(ui(", ", "、"));
   if(ping>=450){
-    if(busy)return "响应偏慢，"+busy+"占用也高。可对照响应时间和电脑负载的变化。";
+    if(busy)return ui("Slow response and high ", "响应偏慢，")+busy+ui(" usage. Compare response time with PC load.", "占用也高。可对照响应时间和电脑负载的变化。");
     if(valid(live.cpu)&&valid(live.memory?.percent))
-      return "往返偏慢，CPU 和内存占用不高。可先检查手机网络和电脑连接，手机服务繁忙也会增加延迟。";
-  }else if(busy)return "连接往返较快，"+busy+"占用偏高。可先检查电脑上正在运行的任务。";
+      return ui("High latency with normal CPU and memory usage. Check the connections on your phone and PC. A busy Workbench service can also add delay.", "往返偏慢，CPU 和内存占用不高。可先检查手机网络和电脑连接，手机服务繁忙也会增加延迟。");
+  }else if(busy)return ui("Fast connection, but high ", "连接往返较快，")+busy+ui(" usage. Check which tasks are running on your PC.", "占用偏高。可先检查电脑上正在运行的任务。");
   else if(live.gpu?.percent>=90||memoryLoad(live.gpu)>=90)
-    return "连接往返较快，显卡负载偏高。使用显卡的任务可能需要等待。";
+    return ui("Fast connection, but the GPU is busy. Tasks that need the GPU may have to wait.", "连接往返较快，显卡负载偏高。使用显卡的任务可能需要等待。");
   return "";
 }
 
@@ -159,20 +165,20 @@ function makePanel(body){
   const adapter=el("small"),rx=el("span"),tx=el("span");
   const rates=el("div",{className:"machine-rates"},adapter,rx,tx,download.svg,upload.svg);
   const network=el("section",{className:"machine-network"},
-    el("div",{className:"machine-link"},el("div",{},text("small","手机 ↔ 工作台"),delay,readingTime,pageTime),link.svg),history,rates);
-  const cpu=cell("CPU",load),memory=cell("内存",ram),gpu=cell("GPU",graphics),vram=cell("显存",video);
+    el("div",{className:"machine-link"},el("div",{},text("small",ui("Phone ↔ Workbench", "手机 ↔ 工作台")),delay,readingTime,pageTime),link.svg),history,rates);
+  const cpu=cell("CPU",load),memory=cell(ui("RAM", "内存"),ram),gpu=cell("GPU",graphics),vram=cell(ui("VRAM", "显存"),video);
   const grid=el("div",{className:"machine-grid"},cpu.node,memory.node,gpu.node,vram.node);
   const read=el("span"),write=el("span"),io=el("div",{className:"machine-io"},read,write);
-  const disks=el("section",{className:"machine-volumes"},text("h3","磁盘"),io);
+  const disks=el("section",{className:"machine-volumes"},text("h3",ui("Disk", "磁盘")),io);
   const volumes=[];
   const boot=text("p","","machine-foot");
   body.replaceChildren(status,help,network,grid,disks,boot,
-    text("p","曲线显示近 1 分钟的变化。往返时间包含手机到工作台的连接和服务响应，状态接口还包含登录核验和电脑采样。↓ 和 ↑ 是电脑实时收发流量，空闲时可以接近零。","machine-foot"));
+    text("p",ui("Charts cover the last minute. Round-trip time includes the connection and the Workbench response. Status checks also include sign-in and sampling. The arrows show current PC traffic, which can be near zero when idle.", "曲线显示近 1 分钟的变化。往返时间包含手机到工作台的连接和服务响应，状态接口还包含登录核验和电脑采样。↓ 和 ↑ 是电脑实时收发流量，空闲时可以接近零。"),"machine-foot"));
   return (label,message,points,ping,data,last,stale,now,measuringSince,gpuSince,reading,page)=>{
-    set(state,label);set(when,last?(stale?"上次更新 ":"更新于 ")+stamp(last):"");
+    set(state,label);set(when,last?(stale?ui("Last update ", "上次更新 "):ui("Updated ", "更新于 "))+stamp(last):"");
     set(help,message);help.hidden=!message;
     set(delay,latency(ping));
-    set(readingTime,"状态接口 "+latency(reading));
+    set(readingTime,ui("Status request ", "状态接口 ")+latency(reading));
     readingTime.hidden=!valid(reading);
     readingTime.classList.toggle("slow",slowRead(ping,reading));
     set(pageTime,page.text);
@@ -180,7 +186,7 @@ function makePanel(body){
     pageTime.classList.toggle("slow",!!page.warning);
     link.draw(points,now);
     const missed=points.filter(p=>!valid(p.ping)).length;
-    set(history,points.length?"近 1 分钟测量 "+points.length+" 次 · "+(missed?missed+" 次未响应":"均有响应"):"正在测量响应时间…");
+    set(history,points.length?ui("Checks in the last minute · ", "近 1 分钟测量 ")+points.length+ui(" · ", " 次 · ")+(missed?missed+ui(" unanswered", " 次未响应"):ui("All responded", "均有响应")):ui("Measuring response time…", "正在测量响应时间…"));
     for(const area of [rates,grid,disks,boot]){
       area.hidden=!data;
       area.classList.toggle("stale",stale);
@@ -188,50 +194,50 @@ function makePanel(body){
     if(!data)return;
     const net=data.network,g=data.gpu,m=data.memory;
     const starting=!valid(data.cpu)&&now-measuringSince<8000;
-    set(adapter,"电脑 "+(net.kind||"网络")+(stale?" · 上次流量":" · 实时流量"));
+    set(adapter,ui("PC ", "电脑 ")+(feedback(net.kind)||ui("Network", "网络"))+(stale?ui(" · Last reading", " · 上次流量"):ui(" · Live", " · 实时流量")));
     set(rx,"↓ "+(net.kind?rate(net.down,starting):"—"));
     set(tx,"↑ "+(net.kind?rate(net.up,starting):"—"));
     for(const chart of [load,ram,graphics,video,download,upload])chart.draw(points,now);
-    cpu.show(data.cpu,valid(data.cpu)?"近 1 分钟负载":now-measuringSince<8000?"采样中":"暂不可用",data.cpu>=85);
-    memory.show(m?.percent,m?"可用 "+gb(m.available)+" / "+gb(m.total)+" GB":"暂不可用",m?.percent>=85);
-    gpu.show(g?.percent,valid(g?.temperature)?fmt(g.temperature)+" °C":g?"计算负载":now-gpuSince<7000?"等待读数":"暂不可用",g?.percent>=90);
+    cpu.show(data.cpu,valid(data.cpu)?ui("Load in the last minute", "近 1 分钟负载"):now-measuringSince<8000?ui("Sampling", "采样中"):ui("Unavailable", "暂不可用"),data.cpu>=85);
+    memory.show(m?.percent,m?ui("Free ", "可用 ")+gb(m.available)+" / "+gb(m.total)+" GB":ui("Unavailable", "暂不可用"),m?.percent>=85);
+    gpu.show(g?.percent,valid(g?.temperature)?fmt(g.temperature)+" °C":g?ui("Compute load", "计算负载"):now-gpuSince<7000?ui("Waiting for data", "等待读数"):ui("Unavailable", "暂不可用"),g?.percent>=90);
     const used=memoryLoad(g);
-    vram.show(used,valid(used)?fmt(g.used/1024)+" / "+fmt(g.total/1024)+" GB":"暂未取得",used>=90);
+    vram.show(used,valid(used)?fmt(g.used/1024)+" / "+fmt(g.total/1024)+" GB":ui("No reading yet", "暂未取得"),used>=90);
     while(volumes.length>data.volumes.length){
       const {row,bar}=volumes.pop();row.remove();bar.remove();
     }
     data.volumes.forEach((v,i)=>{
       if(!volumes[i]){
-        const title=el("span"),free=el("strong"),row=el("div",{},title,free),bar=meter("已用空间");
+        const title=el("span"),free=el("strong"),row=el("div",{},title,free),bar=meter(ui("Space used", "已用空间"));
         io.before(row,bar);
         volumes.push({row,title,free,bar});
       }
       const {row,title,free,bar}=volumes[i];
-      set(title,[v.label,v.drive].filter(Boolean).join(" "));
-      set(free,"剩余 "+gb(v.free)+" / "+gb(v.total)+" GB");
+      set(title,[feedback(v.label),v.drive].filter(Boolean).join(" "));
+      set(free,ui("Free ", "剩余 ")+gb(v.free)+" / "+gb(v.total)+" GB");
       row.classList.toggle("warn",v.percent>=95);
-      bar.setAttribute("aria-label",title.textContent+" 已用空间");
+      bar.setAttribute("aria-label",title.textContent+ui(" used", " 已用空间"));
       bar.value=v.percent;
     });
-    set(read,"读取 "+rate(data.io?.read,starting));set(write,"写入 "+rate(data.io?.write,starting));
-    set(boot,"本次开机 "+uptime(data.uptime)+(valid(data.gpuAt)?" · 显卡采样于 "+stamp(data.gpuAt):""));
+    set(read,ui("Read ", "读取 ")+rate(data.io?.read,starting));set(write,ui("Write ", "写入 ")+rate(data.io?.write,starting));
+    set(boot,ui("Uptime ", "本次开机 ")+uptime(data.uptime)+(valid(data.gpuAt)?ui(" · GPU sampled at ", " · 显卡采样于 ")+stamp(data.gpuAt):""));
   };
 }
 
 export function machineStatus(onLock){
-  const summary=overview("machine-summary",false),quick=overview("desk-status",true);
-  const terminal=overview("terminal-status",true);
-  const strips=[summary,quick,terminal];
+  let summary=overview("machine-summary",false),quick=overview("desk-status",true);
+  let terminal=overview("terminal-status",true);
+  let strips=[summary,quick,terminal];
   const watched=new Set(["pc","desk","jobs","job","session"]);
   const loading=el("section",{id:"machine-loading",className:"page workspace",hidden:true},
-    text("p","正在读取任务和会话，仍可查看电脑状态。","meta"));
+    text("p",ui("Loading tasks and sessions. You can still view PC status.", "正在读取任务和会话，仍可查看电脑状态。"),"meta"));
   $("home").before(loading);
   const pcTop=document.querySelector("#pc .pc-top"),deskTop=$("desk-back").parentElement;
   pcTop.after(summary.button);deskTop.after(quick.button);
   document.querySelector("#tool-sheet .tool-head")?.after(terminal.button);
-  const close=el("button",{id:"machine-close",type:"button",textContent:"关闭"});
-  const refresh=el("button",{id:"machine-refresh",type:"button",textContent:"刷新"});
-  const heading=el("div",{className:"machine-head"},el("h2",{id:"machine-title",textContent:"电脑状态"}),refresh,close);
+  const close=el("button",{id:"machine-close",type:"button",textContent:ui("Close", "关闭")});
+  const refresh=el("button",{id:"machine-refresh",type:"button",textContent:ui("Refresh", "刷新")});
+  const heading=el("div",{className:"machine-head"},el("h2",{id:"machine-title",textContent:ui("PC status", "电脑状态")}),refresh,close);
   const body=el("div",{className:"machine-body"});
   const panel=el("dialog",{id:"machine-panel",className:"workspace"},heading,body);
   panel.setAttribute("aria-labelledby","machine-title");
@@ -254,50 +260,50 @@ export function machineStatus(onLock){
   function measure(view){
     if(!active||!watched.has(view))return ()=>{};
     clearTimeout(pendingPage?.timer);
-    const name=["pc","jobs"].includes(view)?"列表":"会话";
+    const name=["pc","jobs"].includes(view)?ui("List", "列表"):ui("Session", "会话");
     const item={start:performance.now()};
     pendingPage=item;
     item.timer=setTimeout(()=>{
       if(item!==pendingPage||!visible())return;
-      page={text:"等待读取"+name+"…",warning:name+"刷新慢"};
+      page={text:ui("Waiting for ", "等待读取")+name+"…",warning:name+ui(" refresh slow", "刷新慢")};
       paint();
     },2000);
     return ok=>{
       if(item!==pendingPage)return;
       clearTimeout(item.timer);pendingPage=null;
       const elapsed=performance.now()-item.start,wasSlow=page.warning;
-      page={text:name+"刷新"+(ok?" "+latency(elapsed):"失败"),
-            warning:name+"刷新"+(ok?"慢":"失败")};
+      page={text:name+ui(" refresh", "刷新")+(ok?" "+latency(elapsed):ui(" failed", "失败")),
+            warning:name+ui(" refresh", "刷新")+(ok?ui(" slow", "慢"):ui(" failed", "失败"))};
       if(ok&&elapsed<2000)page.warning="";
       if(visible()&&(panel.open||wasSlow||page.warning))paint();
     };
   }
   function paint(){
-    const fault={primary:"工作台暂时不可用",timeout:"状态读取超时",error:"更新失败"}[issue];
+    const fault={primary:ui("Workbench unavailable", "工作台暂时不可用"),timeout:ui("Status check timed out", "状态读取超时"),error:ui("Update failed", "更新失败")}[issue];
     const now=Date.now(),stale=!!last&&(now-last>14000||!!fault||disconnected);
     const ping=pingAt&&now-pingAt<14000&&!disconnected?rtt:null;
     const missing=issue==="legacy";
     const live=stale||missing?null:data;
     const problems=dashboardStatus(live,ping,live?reading:null);
     if(live&&page.warning)problems.unshift(page.warning);
-    const gpuWait=live?.gpu&&live.gpu_age>10?"显卡 "+Math.round(live.gpu_age)+" 秒前":"";
-    const state=(disconnected?"手机离线":missing?"服务待更新":issue==="denied"?"无权查看":fault?fault:
-      stale?"数据已过期":!live?"正在连接":!valid(ping)?["延迟未测得",...problems].join(" · "):
-      problems.length?problems.join(" · "):"已连接")+(gpuWait?" · "+gpuWait:"");
+    const gpuWait=live?.gpu&&live.gpu_age>10?ui("GPU ", "显卡 ")+Math.round(live.gpu_age)+ui(" sec ago", " 秒前"):"";
+    const state=(disconnected?ui("Phone offline", "手机离线"):missing?ui("Update needed", "服务待更新"):issue==="denied"?ui("No access", "无权查看"):fault?fault:
+      stale?ui("Out of date", "数据已过期"):!live?ui("Connecting", "正在连接"):!valid(ping)?[ui("Latency unknown", "延迟未测得"),...problems].join(" · "):
+      problems.length?problems.join(" · "):ui("Connected", "已连接"))+(gpuWait?" · "+gpuWait:"");
     const tone=disconnected||fault||issue==="denied"?"bad":missing||stale||problems.length||issue==="link"?"warn":"ok";
     panel.dataset.tone=tone;
-    const brief=live&&page.warning?page.warning:live&&slowRead(ping,reading)?"状态读取慢":gpuWait?gpuWait:
-      live&&valid(ping)&&problems.length>1?(ping>=450?"往返慢 · 负载高":"多项负载偏高"):state;
+    const brief=live&&page.warning?page.warning:live&&slowRead(ping,reading)?ui("Slow status check", "状态读取慢"):gpuWait?gpuWait:
+      live&&valid(ping)&&problems.length>1?(ping>=450?ui("High latency & load", "往返慢 · 负载高"):ui("High load", "多项负载偏高")):state;
     for(const strip of strips)strip.draw(state,brief,tone,ping,live,!valid(live?.cpu)&&now-measuringSince<8000,!live?.gpu&&now-gpuSince<10000);
     if(!panel.open)return;
     points=points.filter(point=>now-point.at<60000);
-    const help=disconnected?"手机网络已断开。恢复后会自动重连。":missing?
-      (valid(ping)?"已测得手机到工作台的响应时间。":"")+"请更新并重启电脑上的 Workbench 服务。":
-      issue==="denied"?"无权查看电脑状态，请检查工作台访问权限。":
-      issue==="primary"?"工作台暂时不可用，无法核验登录。正在重试。":
-      issue==="timeout"?(valid(ping)?"连接测试成功，状态读取超时。工作台或电脑可能繁忙。":"本次请求超时。请检查网络和工作台是否在线。"):
-      issue==="error"||stale?(valid(ping)?"能读取测试文件，电脑读数暂时无法更新。":"暂时连不上工作台。请检查手机网络、Tailscale 和电脑是否在线。"):
-      issue==="link"?"电脑读数正常返回，单独的往返测试未完成。":!data?"正在获取电脑读数…":guidance(live,ping,reading);
+    const help=disconnected?ui("Your phone is offline. Workbench will reconnect automatically.", "手机网络已断开。恢复后会自动重连。"):missing?
+      (valid(ping)?ui("Measured the response time from your phone to Workbench.", "已测得手机到工作台的响应时间。"):"")+ui("Update and restart Workbench on the PC.", "请更新并重启电脑上的 Workbench 服务。"):
+      issue==="denied"?ui("Can’t view PC status. Check your Workbench permissions.", "无权查看电脑状态，请检查工作台访问权限。"):
+      issue==="primary"?ui("Workbench is unavailable. Retrying sign-in check.", "工作台暂时不可用，无法核验登录。正在重试。"):
+      issue==="timeout"?(valid(ping)?ui("The connection works, but the status check timed out. The PC or Workbench may be busy.", "连接测试成功，状态读取超时。工作台或电脑可能繁忙。"):ui("Request timed out. Check your connection and make sure Workbench is online.", "本次请求超时。请检查网络和工作台是否在线。")):
+      issue==="error"||stale?(valid(ping)?ui("The test file loaded, but PC readings haven’t updated.", "能读取测试文件，电脑读数暂时无法更新。"):ui("Can’t reach Workbench. Check your phone’s connection, Tailscale, and your PC.", "暂时连不上工作台。请检查手机网络、Tailscale 和电脑是否在线。")):
+      issue==="link"?ui("PC readings are available. The separate latency test didn’t finish.", "电脑读数正常返回，单独的往返测试未完成。"):!data?ui("Getting PC readings…", "正在获取电脑读数…"):guidance(live,ping,reading);
     frame??=makePanel(body);
     frame(state,help,points,ping,data,last,stale,now,measuringSince,gpuSince,live?reading:null,page);
   }
@@ -377,7 +383,7 @@ export function machineStatus(onLock){
   function open(){
     if(!active)return;
     // Do not briefly redisplay an old snapshot as a fresh reading on re-entry.
-    frame=null;body.replaceChildren(text("p","正在读取电脑状态…","machine-help"));
+    frame=null;body.replaceChildren(text("p",ui("Checking PC status…", "正在读取电脑状态…"),"machine-help"));
     if(!panel.open)panel.showModal();
     panel.scrollTop=0;
     clear();if(visible())poll();else paint();
@@ -428,6 +434,22 @@ export function machineStatus(onLock){
     active=true;resume();
   }
   strips.forEach(s=>s.button.onclick=open);
+  onLanguageChange(() => {
+    const previous=strips;
+    summary=overview("machine-summary",false);
+    quick=overview("desk-status",true);
+    terminal=overview("terminal-status",true);
+    strips=[summary,quick,terminal];
+    previous.forEach((old,i)=>{
+      old.button.replaceWith(strips[i].button);
+      strips[i].button.onclick=open;
+    });
+    frame=null;
+    loading.querySelector("p").textContent=ui("Loading tasks and sessions. You can still view PC status.", "正在读取任务和会话，仍可查看电脑状态。");
+    close.textContent=ui("Close", "关闭");
+    refresh.textContent=ui("Refresh", "刷新");
+    $("machine-title").textContent=ui("PC status", "电脑状态");
+  });
   close.onclick=()=>panel.close();
   refresh.onclick=()=>{disconnected=navigator.onLine===false;resume();};
   document.addEventListener("visibilitychange",resume);

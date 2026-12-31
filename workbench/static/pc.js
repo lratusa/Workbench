@@ -1,3 +1,4 @@
+import { ui, language, onLanguageChange } from "./locale.js";
 /* All routes are relative to Workbench. Never turn console text into HTML. */
 import { $, el } from "./dom.js";
 import { markdown } from "./markdown.js";
@@ -8,16 +9,16 @@ import { channel, syncNative, inputIssue } from "./native.js";
 import { modelTag, detailModel, reviewCount, reviewBody, terminalBatch } from "./trace.js";
 
 const STATES = {
-  blocked: ["已拦截", "need"],
-  working: ["运行中", "work"], running: ["运行中", "work"], "needs you": ["等你确认", "need"],
-  "gone quiet": ["暂停更新", "need"], queued: ["排队中", "work"], routing: ["准备中", "work"],
-  archived: ["已归档", ""], idle: ["空闲", ""], open: ["已打开", ""], done: ["已完成", "good"], failed: ["失败", "bad"],
-  needs_choice: ["待选择", "need"], cancelled: ["已停止", ""],
+  get blocked() { return [ui("Blocked", "已拦截"), "need"]; },
+  get working() { return [ui("Running", "运行中"), "work"]; }, get running() { return [ui("Running", "运行中"), "work"]; }, get "needs you"() { return [ui("Needs approval", "等你确认"), "need"]; },
+  get "gone quiet"() { return [ui("No updates", "暂停更新"), "need"]; }, get queued() { return [ui("Queued", "排队中"), "work"]; }, get routing() { return [ui("Preparing", "准备中"), "work"]; },
+  get archived() { return [ui("Archived", "已归档"), ""]; }, get idle() { return [ui("Idle", "空闲"), ""]; }, get open() { return [ui("Open", "已打开"), ""]; }, get done() { return [ui("Done", "已完成"), "good"]; }, get failed() { return [ui("Failed", "失败"), "bad"]; },
+  get needs_choice() { return [ui("Choose a tool", "待选择"), "need"]; }, get cancelled() { return [ui("Stopped", "已停止"), ""]; },
 };
 const ATTENTION = new Set(["needs you","gone quiet","needs_choice","failed","blocked"]);
-const WINDOWS = {open:"电脑窗口已连接", opening:"正在连接电脑窗口", failed:"窗口未打开，任务已保留", unconfirmed:"电脑窗口未确认连接"};
+const WINDOWS = {get open() { return ui("PC window connected", "电脑窗口已连接"); }, get opening() { return ui("Connecting to PC window", "正在连接电脑窗口"); }, get failed() { return ui("Window didn’t open. Task saved.", "窗口未打开，任务已保留"); }, get unconfirmed() { return ui("PC window connection unconfirmed", "电脑窗口未确认连接"); }};
 const PROVIDERS = { codex:">_", claude:"✳︎", kimi:"K", gemini:"✦" };
-const name = a => a==="gemini" ? "agy · Gemini" : Object.hasOwn(AGENTS,a) ? AGENTS[a] : a || "待选择";
+const name = a => a==="gemini" ? "agy · Gemini" : Object.hasOwn(AGENTS,a) ? AGENTS[a] : a || ui("Choose a tool", "待选择");
 const badge = a => el("span",{className:"pc-badge "+(Object.hasOwn(PROVIDERS,a) ? a : ""), textContent:PROVIDERS[a] || "·", ariaHidden:"true"});
 const label = value => {
   const [text,tone] = STATES[value] || [value,""];
@@ -26,11 +27,15 @@ const label = value => {
 const age = stamp => {
   if (!stamp) return "";
   const m=Math.max(0,Math.floor((Date.now()/1000-stamp)/60));
-  return m < 1 ? "刚刚" : m < 60 ? m + " 分钟前" : m < 1440 ? Math.floor(m/60) + " 小时前" : Math.floor(m/1440) + " 天前";
+  return m < 1 ? ui("Just now", "刚刚") : m < 60 ? m + ui(" min ago", " 分钟前") : m < 1440 ? Math.floor(m/60) + ui(" hr ago", " 小时前") : Math.floor(m/1440) + ui(" d ago", " 天前");
 };
 const timeOpts={hour:"2-digit",minute:"2-digit",hour12:false};
-const timeToday=new Intl.DateTimeFormat("zh-CN",timeOpts);
-const timeDated=new Intl.DateTimeFormat("zh-CN",{...timeOpts,month:"numeric",day:"numeric"});
+let timeToday=new Intl.DateTimeFormat(language,timeOpts);
+let timeDated=new Intl.DateTimeFormat(language,{...timeOpts,month:"numeric",day:"numeric"});
+onLanguageChange(() => {
+  timeToday=new Intl.DateTimeFormat(language,timeOpts);
+  timeDated=new Intl.DateTimeFormat(language,{...timeOpts,month:"numeric",day:"numeric"});
+});
 const clock = stamp => {
   if (!stamp) return "";
   const t = new Date(typeof stamp === "number" && stamp < 1e12 ? stamp * 1000 : stamp);
@@ -52,21 +57,21 @@ function sessionRow(s,showReviews=false) {
   const link = el(s.key?"a":"div", {className:"pc-row", ...(s.key?{href:route(s.key)+(showReviews?"/review":"")}:{})});
   if (s.key) link.dataset.key=s.key;
   const desc = [s.lead && name(s.lead)+" →", name(s.agent)].filter(Boolean).join(" ");
-  const capability = s.native ? channel(s) : s.can_terminal ? "可控终端" : s.stale ? "离线记录" : s.window==="open" ? "双端" :
-    s.type==="archive" ? "互审" : s.type==="job" ? "任务" : s.can_send ? "原线程" : s.key ? "只读" : "无记录";
+  const capability = s.native ? channel(s) : s.can_terminal ? ui("Interactive", "可控终端") : s.stale ? ui("Offline history", "离线记录") : s.window==="open" ? ui("Linked", "双端") :
+    s.type==="archive" ? ui("Reviews", "互审") : s.type==="job" ? ui("Tasks", "任务") : s.can_send ? ui("Original thread", "原线程") : s.key ? ui("Read-only", "只读") : ui("No history", "无记录");
   link.append(badge(s.agent),el("div",{className:"pc-body"},
     el("div",{className:"pc-meta"},el("strong",{textContent:desc}),el("span",{textContent:capability,className:"pc-kind"}),
-      s.background && el("span",{className:"pc-kind",textContent:"后台"}),label(s.status)),
+      s.background && el("span",{className:"pc-kind",textContent:ui("Background", "后台")}),label(s.status)),
     el("div",{className:"pc-title",textContent:s.title || s.project}),
     (s.model || !!s.review_count || !!noticeCount(s) || !!s.prompt_count) && el("div",{className:"pc-model-meta"},modelTag(s),
-      !!(s.prompt_count||s.pending_question_count) && el("span",{className:"pc-notice-total",textContent:"待答 "+((s.prompt_count||0)+(s.pending_question_count||0))}),
-      !!s.unconfirmed_notice_count && el("span",{className:"pc-notice-total",textContent:"待核对 "+s.unconfirmed_notice_count}),
+      !!(s.prompt_count||s.pending_question_count) && el("span",{className:"pc-notice-total",textContent:ui("Pending ", "待答 ")+((s.prompt_count||0)+(s.pending_question_count||0))}),
+      !!s.unconfirmed_notice_count && el("span",{className:"pc-notice-total",textContent:ui("Check ", "待核对 ")+s.unconfirmed_notice_count}),
       !!noticeCount(s) && ((!s.pending_question_count&&!s.unconfirmed_notice_count) || (unreadNotice(s)&&!s.last_notice.question)) && el("span",{className:"pc-notice-total",textContent:unreadNotice(s)?
-        (s.last_notice.question?"未读提问":"未读提醒")+" · "+clock(s.last_notice.time):"提醒 "+noticeCount(s)+" 条"}),
-      !!s.review_count && el("span",{className:"pc-peer-total",textContent:"互审 "+s.review_count+" 条"})),
-    !(s.summary && s.title && s.key && s.summary.startsWith(s.title)) && el("div",{className:"pc-excerpt",textContent:s.key ? s.summary || "还没有可见消息" : "暂未匹配到公开的会话记录"}),
-    el("div",{className:"pc-foot"},el("span",{textContent:s.key?"#"+handle(s):"已检测到进程"}),
-      s.waiting && s.waiting>0 ? el("span",{textContent:s.waiting+" 条等待发送"}):"",el("span",{textContent:age(s.updated)}))));
+        (s.last_notice.question?ui("Unread question", "未读提问"):ui("Unread alert", "未读提醒"))+" · "+clock(s.last_notice.time):ui("Alerts ", "提醒 ")+noticeCount(s)+ui("", " 条")}),
+      !!s.review_count && el("span",{className:"pc-peer-total",textContent:ui("Reviews ", "互审 ")+s.review_count+ui("", " 条")})),
+    !(s.summary && s.title && s.key && s.summary.startsWith(s.title)) && el("div",{className:"pc-excerpt",textContent:s.key ? s.summary || ui("No messages yet", "还没有可见消息") : ui("No matching session history yet", "暂未匹配到公开的会话记录")}),
+    el("div",{className:"pc-foot"},el("span",{textContent:s.key?"#"+handle(s):ui("Process detected", "已检测到进程")}),
+      s.waiting && s.waiting>0 ? el("span",{textContent:s.waiting+ui(" queued", " 条等待发送")}):"",el("span",{textContent:age(s.updated)}))));
   return link;
 }
 
@@ -103,22 +108,22 @@ function withFormReceipts(s){
 }
 
 function codeTools(pre) {
-  const copy=el("button",{className:"md-copy",type:"button",textContent:"复制代码"});
+  const copy=el("button",{className:"md-copy",type:"button",textContent:ui("Copy code", "复制代码")});
   const code=pre.querySelector("code");
   let timer;
   copy.onclick=async()=>{
     clearTimeout(timer);
     try{
       await navigator.clipboard.writeText(code.textContent);
-      copy.textContent="已复制";
+      copy.textContent=ui("Copied", "已复制");
     }catch{
       if(!pre.isConnected)return;
       const range=document.createRange(), selection=window.getSelection();
       range.selectNodeContents(code);
       selection?.removeAllRanges();selection?.addRange(range);
-      copy.textContent="请手动复制";
+      copy.textContent=ui("Copy manually", "请手动复制");
     }
-    timer=setTimeout(()=>{copy.textContent="复制代码";},2200);
+    timer=setTimeout(()=>{copy.textContent=ui("Copy code", "复制代码");},2200);
   };
   const wrap=el("div",{className:"md-code"});
   pre.replaceWith(wrap);
@@ -133,8 +138,8 @@ function messageReader(node,header,body,raw) {
   const toggle=el("button",{type:"button",className:"md-toggle"});
   function display(){
     node.toggleAttribute("data-raw",raw);
-    toggle.textContent=raw?"排版":"原文";
-    toggle.setAttribute("aria-label",raw?"查看 Markdown 排版":"查看 Markdown 原文");
+    toggle.textContent=raw?ui("Preview", "排版"):ui("Source", "原文");
+    toggle.setAttribute("aria-label",raw?ui("Show formatted Markdown", "查看 Markdown 排版"):ui("Show Markdown source", "查看 Markdown 原文"));
     body.replaceChildren(raw?el("pre",{className:"md-source",textContent:text}):formatted);
   }
   toggle.onclick=()=>{raw=!raw;display();};
@@ -155,8 +160,8 @@ function messageReader(node,header,body,raw) {
   };
 }
 
-const questionLabels={answered:"已回答",replied:"已回复",queued:"已排队",sending:"提交中",unconfirmed:"待核对",
-  draft:"草稿待核对",history:"历史提问",record:"状态待同步"};
+const questionLabels={get answered() { return ui("Answered", "已回答"); },get replied() { return ui("Replied", "已回复"); },get queued() { return ui("Queued", "已排队"); },get sending() { return ui("Sending", "提交中"); },get unconfirmed() { return ui("Unconfirmed", "待核对"); },
+  get draft() { return ui("Check draft", "草稿待核对"); },get history() { return ui("Past question", "历史提问"); },get record() { return ui("Sync pending", "状态待同步"); }};
 // Mirror the server's require_reply for instant feedback on edited drafts.
 // Only the server can validate the current question revision and reserve it.
 function hasAnswers(text,titles){
@@ -182,15 +187,15 @@ function questionView(item,data){
 function eventNode(item,agent,opened,raw=false) {
   const isReview = item.kind === "review";
   const direction = item.direction === "in" ? [item.peer,agent] : [agent,item.peer];
-  const title = item.notice ? name(agent)+(item.question_turn?" · 第 "+item.question_turn+" 轮":"")+(item.questions?.length?" · 提问":" · 提醒") : item.source==="file" ? (item.direction==="out"?"Codex 写入":"Codex 读取 · "+name(item.peer)) : isReview ? direction.map(name).join(" → ") :
-    item.who === "user" ? (item.pending ? "你 · 等待发送" : "你") :
-      item.who === "assistant" ? name(agent) : ({command:"命令",output:"输出",error:"执行错误"})[item.kind] || "记录";
-  const header = el("div",{className:"event-by"},el("strong",{textContent:title}), modelTag(item,true), item.approved && el("span",{textContent:"已通过"}),
+  const title = item.notice ? name(agent)+(item.question_turn?ui(" · Turn ", " · 第 ")+item.question_turn+ui("", " 轮"):"")+(item.questions?.length?ui(" · Question", " · 提问"):ui(" · Alert", " · 提醒")) : item.source==="file" ? (item.direction==="out"?ui("Codex wrote", "Codex 写入"):ui("Codex read · ", "Codex 读取 · ")+name(item.peer)) : isReview ? direction.map(name).join(" → ") :
+    item.who === "user" ? (item.pending ? ui("You · Queued", "你 · 等待发送") : ui("You", "你")) :
+      item.who === "assistant" ? name(agent) : ({command:ui("Log", "命令"),output:ui("Output", "输出"),error:ui("Command failed", "执行错误")})[item.kind] || ui("History", "记录");
+  const header = el("div",{className:"event-by"},el("strong",{textContent:title}), modelTag(item,true), item.approved && el("span",{textContent:ui("Approved", "已通过")}),
     item.time && el("time",{textContent:clock(item.time)}));
   const state=item.question_state;
   const folded=Object.hasOwn(questionLabels,state);
   if(state==="partial"||state==="open"){
-    header.firstChild.textContent=title.replace(/提问$/,state==="partial"?"剩余 "+item.remaining.length+" 题待答":"待回答");
+    header.firstChild.textContent=title.replace(/(?:Question|提问)$/,state==="partial"?ui("Questions left · ", "剩余 ")+item.remaining.length+ui("", " 题待答"):ui("Awaiting reply", "待回答"));
   }
   let node;
   if (item.kind==="output" || item.kind==="command"){
@@ -204,11 +209,11 @@ function eventNode(item,agent,opened,raw=false) {
         el("span",{className:"question-title",textContent:item.questions.map(q=>q.title).join(" · ")}),
         item.time && el("time",{textContent:clock(item.time)}));
       node=el("details",{open:opened.has(item.id)},summary,header,body);
-      if(state==="record")node.append(el("small",{textContent:"回答状态尚未同步。已答过的题无需重发。"}));
-      if(state==="queued")node.append(el("small",{textContent:"回答在队列中，尚未确认送达。无需重复发送。"}));
-      if(state==="unconfirmed")node.append(el("small",{textContent:"未确认送达，请先查回执或核对原对话。"}));
-      if(state==="draft")node.append(el("small",{textContent:"答案可能还在原窗口输入框内，请先检查终端，避免重复发送。"}));
-      if(state==="history")node.append(el("small",{textContent:"此处仅供回看。同一会话的未答问题可在最新轮次处理。"}));
+      if(state==="record")node.append(el("small",{textContent:ui("Still syncing answers. No need to resend answers you’ve already given.", "回答状态尚未同步。已答过的题无需重发。")}));
+      if(state==="queued")node.append(el("small",{textContent:ui("Answer queued. Delivery isn’t confirmed yet. Don’t resend it.", "回答在队列中，尚未确认送达。无需重复发送。")}));
+      if(state==="unconfirmed")node.append(el("small",{textContent:ui("Delivery unconfirmed. Check the receipt or the original chat first.", "未确认送达，请先查回执或核对原对话。")}));
+      if(state==="draft")node.append(el("small",{textContent:ui("The answer may still be in the original input box. Check the terminal before sending it again.", "答案可能还在原窗口输入框内，请先检查终端，避免重复发送。")}));
+      if(state==="history")node.append(el("small",{textContent:ui("History only. Go to the latest turn in this session to answer open questions.", "此处仅供回看。同一会话的未答问题可在最新轮次处理。")}));
     }else node=el("article",{},header,body);
     const render=messageReader(node,header,body,raw);
     if(isReview)reviewBody(node,body,item,opened.has(item.id),render);
@@ -223,13 +228,13 @@ function eventNode(item,agent,opened,raw=false) {
     else render(item.text);
     const parts=Object.entries(item.reply_parts||{});
     if(parts.length&&(state==="partial"||parts.some(([,v])=>v!==state))){
-      const labels=parts.map(([i,v])=>"第 "+(Number(i)+1)+" 题"+(questionLabels[v]||"待核对"));
+      const labels=parts.map(([i,v])=>ui("Q", "第 ")+(Number(i)+1)+ui(" ", " 题")+(questionLabels[v]||ui("Unconfirmed", "待核对")));
       node.append(el("small",{className:"reply-parts",textContent:labels.join(" · ")}));
     }
   } else {
     node=el("article",{},header,el("pre",{textContent:item.text}));
   }
-  if (item.truncated) node.append(el("small",{textContent:"此条过长，已截断。"}));
+  if (item.truncated) node.append(el("small",{textContent:ui("This entry was shortened.", "此条过长，已截断。")}));
   node.dataset.event=item.id;
   node.className="desk-event "+item.kind+(item.who==="user"?" me":"")+(isReview?" "+item.direction:"")+(item.notice?" notice":"")+(folded?" question-history "+state:"");
   return node;
@@ -246,7 +251,7 @@ export function projectDesk(api, refresh) {
     $("desk-receipt").classList.toggle("success",ok);
   };
   const pcError = msg => { $("pc-create-error").textContent=msg; };
-  const agency = s => s.native ? channel(s) : s.can_terminal ? "可控终端" : s.can_send ? (s.type==="job"?"同一任务":"原线程") : "只读";
+  const agency = s => s.native ? channel(s) : s.can_terminal ? ui("Interactive", "可控终端") : s.can_send ? (s.type==="job"?ui("Same task", "同一任务"):ui("Original thread", "原线程")) : ui("Read-only", "只读");
 
   // A lookup never contains the command, even if the original POST did not reach the PC.
   // After locking, keep only opaque ticket numbers so re-authentication can recover them.
@@ -254,16 +259,16 @@ export function projectDesk(api, refresh) {
   if(!Array.isArray(receipts)) receipts=[];
   const pendingFor = key => key && receipts.find(r=>r.target===key);
   const notices={
-    blocked:"已拦截，指令未发给 AI。请在任务中查看原因并手动重试。",
-    rejected:"CLI 拒绝了这条指令，请核对会话是否仍在运行。",
-    draft:"未自动提交，原窗口可能留有草稿，请先核对电脑输入框。"
+    get blocked() { return ui("Blocked before reaching the AI. Check the task for details and retry manually.", "已拦截，指令未发给 AI。请在任务中查看原因并手动重试。"); },
+    get rejected() { return ui("The CLI declined the message. Check whether the session is still running.", "CLI 拒绝了这条指令，请核对会话是否仍在运行。"); },
+    get draft() { return ui("Not submitted automatically. Check the PC input box for a draft.", "未自动提交，原窗口可能留有草稿，请先核对电脑输入框。"); }
   };
   const draftHold=s=>!!s&&stored("check-draft-"+s.key)===s.version;
-  const checked=el("button",{id:"desk-checked",type:"button",className:"desk-link",textContent:"已核对原窗口",
+  const checked=el("button",{id:"desk-checked",type:"button",className:"desk-link",textContent:ui("I checked the PC window", "已核对原窗口"),
     onclick:()=>{
       if(!active(current)||busy||!draftHold(current))return;
       remember("check-draft-"+current.key,null);
-      error("已解除发送保护。没有自动重发。",true);
+      error(ui("Ready to send again. Nothing was resent.", "已解除发送保护。没有自动重发。"),true);
       composer();
     }});
   const checkDraft=el("div",{id:"desk-check-draft",hidden:true,role:"alert"},el("span",{textContent:notices.draft}),checked);
@@ -274,9 +279,9 @@ export function projectDesk(api, refresh) {
     else if(source!=="desk"&&Object.hasOwn(notices,status))
       remember("return-notice-"+item.target,{version:item.version,status});
   }
-  const accepted={steered:"已插入当前这一轮。",redirecting:"已请求中断，随后在原会话继续。",
-    closing:"已请求关闭这个 CLI。",closed:"已关闭这个 CLI。",interrupting:"已请求停止当前一轮。",
-    stored:"文件已存到电脑，尚未通知 AI。",pressed:"按键已发送。",typed:"已输入到原终端，未自动回车。",answered:"Codex 已收到回答。"};
+  const accepted={get steered() { return ui("Added to the current turn.", "已插入当前这一轮。"); },get redirecting() { return ui("Stop requested. The task will continue in the same session.", "已请求中断，随后在原会话继续。"); },
+    get closing() { return ui("Requested to close this CLI.", "已请求关闭这个 CLI。"); },get closed() { return ui("CLI closed.", "已关闭这个 CLI。"); },get interrupting() { return ui("Requested to stop this turn.", "已请求停止当前一轮。"); },
+    get stored() { return ui("Saved on the PC. The AI hasn’t been notified.", "文件已存到电脑，尚未通知 AI。"); },get pressed() { return ui("Key sent.", "按键已发送。"); },get typed() { return ui("Typed in the original terminal. Press Enter to submit.", "已输入到原终端，未自动回车。"); },get answered() { return ui("Codex received your answer.", "Codex 已收到回答。"); }};
   const uncertain = result => !["accepted","queued","rejected","blocked","submitted","draft"].includes(result?.status)
     && !Object.hasOwn(accepted,result?.status);
   function track(item) {
@@ -290,7 +295,7 @@ export function projectDesk(api, refresh) {
     showReceipts();
   }
   function abandon(item) {
-    if(!item || busy || !confirm("放弃查询不会撤回已送达的指令。再次发送可能会重复执行。确认放弃？")) return;
+    if(!item || busy || !confirm(ui("Stop checking? This won’t undo a delivered command. Sending it again could run it twice.", "放弃查询不会撤回已送达的指令。再次发送可能会重复执行。确认放弃？"))) return;
     clearTicket(item);
     if(item.target===target) {error("");composer();}
     if(item.target==="launch") {pcError("");launchControls();}
@@ -299,20 +304,20 @@ export function projectDesk(api, refresh) {
     const panel=$("pc-outstanding");
     panel.hidden=!receipts.length;
     panel.replaceChildren(...receipts.map(item=>{
-      const check=el("button",{type:"button",className:"desk-link",textContent:"查回执",onclick:()=>verifyTicket(item,"list")});
-      const drop=el("button",{type:"button",className:"desk-link",textContent:"放弃查询",onclick:()=>abandon(item)});
-      return el("div",{},el("span",{textContent:(item.target==="launch"?"有一次启动":"有一条指令")+"尚未确认 · "+item.ticket.slice(-6)}),check,drop);
+      const check=el("button",{type:"button",className:"desk-link",textContent:ui("Check receipt", "查回执"),onclick:()=>verifyTicket(item,"list")});
+      const drop=el("button",{type:"button",className:"desk-link",textContent:ui("Stop checking", "放弃查询"),onclick:()=>abandon(item)});
+      return el("div",{},el("span",{textContent:(item.target==="launch"?ui("One launch", "有一次启动"):ui("One message", "有一条指令"))+ui(" unconfirmed · ", "尚未确认 · ")+item.ticket.slice(-6)}),check,drop);
     }));
   }
   function locateReceipt(result, item, source) {
     if(uncertain(result)) {
       if(source==="away")return;
       if (result?.status==="unknown" && item.target.startsWith("native-")) {
-        announce(source,"未能确认是否提交，请核对电脑原窗口，勿重复发送。");
+        announce(source,ui("Submission unconfirmed. Check the original window before sending again.", "未能确认是否提交，请核对电脑原窗口，勿重复发送。"));
         if(source==="desk")refresh();
         return;
       }
-      const msg=result?.status==="missing"?"电脑暂未查到回执。请先核对项目记录，查询不会重发。":"结果未确认。请稍后查回执，查询不会重发。";
+      const msg=result?.status==="missing"?ui("No receipt yet. Check the project history first. Checking won’t resend anything.", "电脑暂未查到回执。请先核对项目记录，查询不会重发。"):ui("Result unconfirmed. Check the receipt later. Checking won’t resend anything.", "结果未确认。请稍后查回执，查询不会重发。");
       announce(source,msg); return;
     }
     clearTicket(item);
@@ -337,8 +342,8 @@ export function projectDesk(api, refresh) {
         const k=legacyKey(item.target,item.version);
         remember(k,{...stored(k),[item.legacyNotice]:["queued","accepted"].includes(result.status)?"queued":"replied"});
       }
-      const message=result.status==="steered"?"已回复到当前这一轮。":result.status==="queued"?"回答已排队，无需再次插话。":
-        result.status==="submitted"?"回答已提交到原窗口。":"工作台已接收回答。";
+      const message=result.status==="steered"?ui("Answer sent to the current turn.", "已回复到当前这一轮。"):result.status==="queued"?ui("Answer queued. No need to send it again.", "回答已排队，无需再次插话。"):
+        result.status==="submitted"?ui("Answer submitted to the original window.", "回答已提交到原窗口。"):ui("Workbench received your answer.", "工作台已接收回答。");
       announce(source,message,true,result.key);
       if(source==="desk")refresh();
       return;
@@ -375,7 +380,7 @@ export function projectDesk(api, refresh) {
       announce(source,notices.rejected);
       return;
     }
-    const msg=accepted[result.status] || (result.status==="submitted"?"已提交到电脑原窗口，等待 CLI 回复。":result.status==="queued"?"已加入 Codex 队列，等待原线程读取。":"Workbench 已收取指令。");
+    const msg=accepted[result.status] || (result.status==="submitted"?ui("Submitted to the PC window. Waiting for the CLI.", "已提交到电脑原窗口，等待 CLI 回复。"):result.status==="queued"?ui("Queued for Codex to read in the original thread.", "已加入 Codex 队列，等待原线程读取。"):ui("Workbench received your message.", "Workbench 已收取指令。"));
     const draft=stored("draft-"+item.target);
     if(draft && draft.version===item.version) remember("draft-"+item.target,null);
     if(source==="away")return;
@@ -405,7 +410,7 @@ export function projectDesk(api, refresh) {
       showReceipts();
       const panel=$("pc-outstanding");
       panel.hidden=false;
-      panel.append(el("p",{role:"status",className:ok?"success":""},msg,id && el("a",{href:route(id),className:"desk-link",textContent:" 打开会话 ›"})));
+      panel.append(el("p",{role:"status",className:ok?"success":""},msg,id && el("a",{href:route(id),className:"desk-link",textContent:ui(" Open session ›", " 打开会话 ›")})));
     } else if(source==="launch") pcError(msg);
     else error(msg,ok);
   }
@@ -422,7 +427,7 @@ export function projectDesk(api, refresh) {
       const result=await api("pc/receipts/lookup",{ticket:item.ticket});
       if(stamp===epoch)locateReceipt(result,item,visible()?source:receiptView(item));
     } catch {
-      if(stamp===epoch && visible()) announce(source,"查询失败。回执编号已保留，请稍后再查。");
+      if(stamp===epoch && visible()) announce(source,ui("Couldn’t check delivery. The receipt ID was saved. Try again later.", "查询失败。回执编号已保留，请稍后再查。"));
     } finally {
       if(stamp===epoch){busy=false;controls();}
     }
@@ -451,16 +456,16 @@ export function projectDesk(api, refresh) {
       if(shown.length){visible.push({...group,items:shown});total+=shown.length;}
     }
     $("pc-count").textContent=working?"("+working+")":"";
-    $("pc-summary").textContent=visible.length+" 个项目 · "+total+" 条会话";
+    $("pc-summary").textContent=visible.length+ui(visible.length===1?" project · ":" projects · ", " 个项目 · ")+total+ui(total===1?" session":" sessions", " 条会话");
     const reviewNote=$("pc-review-note");
     reviewNote.hidden=filter!=="review";
-    reviewNote.textContent=filter==="review" ? "这里汇总有互审往来的原线程、协作任务和已归档的问答。点会话直接查看。"+
-      (index.invalid_archives ? "有 "+index.invalid_archives+" 份本地归档格式异常或超出限制。" : "") : "";
+    reviewNote.textContent=filter==="review" ? ui("Original threads, shared tasks, and archived discussions with reviews. Open a session to see the exchange.", "这里汇总有互审往来的原线程、协作任务和已归档的问答。点会话直接查看。")+
+      (index.invalid_archives ? ui("Unreadable archives · ", "有 ")+index.invalid_archives+ui(". These files are too large or in an unexpected format.", " 份本地归档格式异常或超出限制。") : "") : "";
     $("pc-empty").hidden=!!visible.length;
-    $("pc-empty").textContent=filter==="review"?"没有匹配的互审任务。":q?"没有匹配的项目或会话。":filter==="attention"?"没有待处理的会话。":
-      live?"没有匹配的会话。":"当前没有打开的会话。选择「含历史」查看已有任务。";
+    $("pc-empty").textContent=filter==="review"?ui("No matching reviews.", "没有匹配的互审任务。"):q?ui("No matching projects or sessions.", "没有匹配的项目或会话。"):filter==="attention"?ui("No sessions need attention.", "没有待处理的会话。"):
+      live?ui("No matching sessions.", "没有匹配的会话。"):ui("No open sessions. Choose All to see previous tasks.", "当前没有打开的会话。选择「含历史」查看已有任务。");
     $("pc-list").replaceChildren(...visible.map(g=>{
-      const start = el("button",{type:"button",className:"pc-plus",textContent:"＋",title:"在此项目新开 CLI",ariaLabel:"在 "+g.name+" 新开 CLI",
+      const start = el("button",{type:"button",className:"pc-plus",textContent:"＋",title:ui("Start a CLI in this project", "在此项目新开 CLI"),ariaLabel:ui("Start a CLI in ", "在 ")+g.name+ui("", " 新开 CLI"),
         onclick:()=>launchForm(g.name)});
       return el("section",{className:"pc-group"},
         el("div",{className:"pc-project-title"},el("h2",{textContent:g.name,title:g.path}),
@@ -472,9 +477,9 @@ export function projectDesk(api, refresh) {
     if(closingMessage){announce("list",closingMessage,true);closingMessage="";}
     const sync=index.projects.some(g=>g.items.some(unsynced));
     $("pc-upgrade").hidden=Array.isArray(data.interactive)&&!sync;
-    $("pc-upgrade").querySelector("summary").textContent=sync?"手机服务待更新 · 已回答的问题暂未同步":"手机服务待更新 · 暂时看不到 Codex 提醒和新控制";
+    $("pc-upgrade").querySelector("summary").textContent=sync?ui("Update the phone service to sync answered questions", "手机服务待更新 · 已回答的问题暂未同步"):ui("Update the phone service for Codex alerts and new controls", "手机服务待更新 · 暂时看不到 Codex 提醒和新控制");
     if($("pc-create").open)launchControls();
-    const sig = JSON.stringify(index)+Math.floor(Date.now()/60000);
+    const sig = language+JSON.stringify(index)+Math.floor(Date.now()/60000);
     if(drawKey!==sig){drawKey=sig;list();}
   }
   $("pc-search").addEventListener("input",list);
@@ -490,7 +495,7 @@ export function projectDesk(api, refresh) {
   function choices(prefer="") {
     const pick=$("pc-project"), q=$("pc-project-query").value.trim().toLocaleLowerCase();
     const options=folders.filter(n=>n.toLocaleLowerCase().includes(q));
-    pick.replaceChildren(new Option(options.length?"选择项目":"没有匹配的项目",""),
+    pick.replaceChildren(new Option(options.length?ui("Choose a project", "选择项目"):ui("No matching projects", "没有匹配的项目"),""),
       ...options.map(n=>new Option(n,n)));
     if(options.includes(prefer)) pick.value=prefer;
     else if(options.length===1) pick.value=options[0];
@@ -516,9 +521,9 @@ export function projectDesk(api, refresh) {
     $("pc-interactive").setAttribute("aria-pressed",String(interactive));
     $("pc-prompt").hidden=$("pc-prompt-label").hidden=interactive;
     $("pc-prompt").required=!interactive;
-    $("pc-launch").textContent=interactive?"打开原生终端":"启动并在电脑显示";
-    $("pc-launch-hint").textContent=interactive?"电脑会打开真实 CLI。点「终端」看画面、答题或输入，关闭 CLI 会停止任务。":
-      "电脑会打开同一会话，关掉窗口后任务会继续。请避免同时运行多个会改动同一项目的任务。";
+    $("pc-launch").textContent=interactive?ui("Open native terminal", "打开原生终端"):ui("Start and show on PC", "启动并在电脑显示");
+    $("pc-launch-hint").textContent=interactive?ui("This opens the CLI on your PC. Use Terminal to view it, type, or answer questions. Closing the CLI stops the task.", "电脑会打开真实 CLI。点「终端」看画面、答题或输入，关闭 CLI 会停止任务。"):
+      ui("This session will open on your PC. Closing the window won’t stop the task. Avoid running two tasks that edit the same project.", "电脑会打开同一会话，关掉窗口后任务会继续。请避免同时运行多个会改动同一项目的任务。");
     $("pc-launch").disabled=busy || loadingFolders || !agents().length || !!pending || conflict;
     for(const id of ["pc-project-query","pc-project","pc-prompt"]) $(id).disabled=busy || !!pending;
     for(const b of $("pc-provider").querySelectorAll("button")) b.disabled=busy || !!pending || !agents().includes(b.value);
@@ -538,7 +543,7 @@ export function projectDesk(api, refresh) {
     $("pc-prompt").value="";
     $("pc-project").replaceChildren();
     $("pc-provider").replaceChildren();
-    pcError(pendingFor("launch")?"上次启动尚未确认。请先查回执，查回执不会新开任务。":"");
+    pcError(pendingFor("launch")?ui("Previous launch unconfirmed. Check its receipt first. Checking won’t launch a task.", "上次启动尚未确认。请先查回执，查回执不会新开任务。"):"");
     loadingFolders=true;
     launchControls();
     $("pc-create").showModal();
@@ -550,8 +555,8 @@ export function projectDesk(api, refresh) {
       choices(forcedFolder);
       providers(index.agents);
       if(!pendingFor("launch")){
-        if(!index.agents.length) pcError("没有找到可用的 CLI。");
-        if(forcedFolder && !folders.includes(forcedFolder)) pcError("此会话不在可启动的项目目录内，请另选项目。");
+        if(!index.agents.length) pcError(ui("No available CLI found.", "没有找到可用的 CLI。"));
+        if(forcedFolder && !folders.includes(forcedFolder)) pcError(ui("This folder can’t launch a CLI. Choose another project.", "此会话不在可启动的项目目录内，请另选项目。"));
       }
     } catch(e) {if(stamp===epoch)pcError(e.message);}
     finally {if(stamp===epoch){loadingFolders=false;launchControls();}}
@@ -567,7 +572,7 @@ export function projectDesk(api, refresh) {
     const stamp=epoch;
     const msg={project:$("pc-project").value,agent:selected,...(interactive?{}:{text:$("pc-prompt").value.trim()})};
     if(launchConflict(index,msg.project,null))return;
-    if(!msg.project||(!interactive&&!msg.text)) return pcError(interactive?"请选择项目。":"请选择项目并输入指令。");
+    if(!msg.project||(!interactive&&!msg.text)) return pcError(interactive?ui("Choose a project.", "请选择项目。"):ui("Choose a project and enter instructions.", "请选择项目并输入指令。"));
     const item={target:"launch",ticket:crypto.randomUUID()};
     track(item);busy=true;launchControls();pcError("");
     try {
@@ -576,7 +581,7 @@ export function projectDesk(api, refresh) {
     } catch(ex) {
       if(stamp!==epoch)return;
       if(refused(ex))clearTicket(item);
-      pcError(refused(ex)?ex.message:"启动未确认。请先查回执，查询不会再启动任务。");
+      pcError(refused(ex)?ex.message:ui("Launch unconfirmed. Check the receipt first. This won’t start another task.", "启动未确认。请先查回执，查询不会再启动任务。"));
     } finally {if(stamp===epoch){busy=false;launchControls();}}
   };
 
@@ -607,7 +612,7 @@ export function projectDesk(api, refresh) {
 
   function events(data,older=false) {
     const replyFlags=[!!data.can_terminal,!!data.can_send,!!data.prompts?.length];
-    const key=JSON.stringify([data.turn,data.items,data.before,data.unavailable,data.pictures,replyFlags,
+    const key=JSON.stringify([language,data.turn,data.items,data.before,data.unavailable,data.pictures,replyFlags,
       data.open_questions,data.reply_states,data.reply_tokens,data.reply_parts,data.answered_notice_count,data.queued_notice_count]);
     if(!older && key===itemsKey) return;
     const pinned=!itemsKey||bottom(), oldHeight=scroller.scrollHeight,oldY=scroller.scrollTop;
@@ -639,7 +644,7 @@ export function projectDesk(api, refresh) {
     const nodes=rows.map(original=>{
       const it=questionView(original,data);
       const pics=linked.get(it.id)||[],agent=data.turn_agent || data.agent;
-      const signature=JSON.stringify([it,pics,agent,data.turn,it.questions?.length&&replyFlags]);
+      const signature=JSON.stringify([language,it,pics,agent,data.turn,it.questions?.length&&replyFlags]);
       const prior=old.get(String(it.id));
       if(prior && rendered.get(prior)===signature){
         old.delete(String(it.id));
@@ -653,7 +658,7 @@ export function projectDesk(api, refresh) {
       return node;
     });
     if(mode==="notice" && rows.length && !noticeCount(data) && data.answered_notice_count && !data.queued_notice_count){
-      nodes.unshift(el("p",{className:"questions-complete",role:"status",textContent:"没有待回答的问题"}));
+      nodes.unshift(el("p",{className:"questions-complete",role:"status",textContent:ui("No pending questions", "没有待回答的问题")}));
     }
     for(const node of old.values())node.remove();
     let cursor=feed.firstElementChild;
@@ -662,8 +667,8 @@ export function projectDesk(api, refresh) {
       else feed.insertBefore(node,cursor);
     }
     $("desk-empty").hidden=!!rows.length || !!data.related?.length && mode==="review";
-    $("desk-empty").textContent=data.unavailable?"当前无法读取记录。":mode==="notice"?"这段记录里没有提醒或提问。":mode==="review"?"尚未找到有明确来源的互审记录。":
-      mode==="terminal"?"暂无可显示的命令或输出。":data.native && !data.history_matched?"已识别电脑窗口。匹配到公开对话记录后，会在这里显示。":"暂时没有记录。";
+    $("desk-empty").textContent=data.unavailable?ui("Can’t load history right now.", "当前无法读取记录。"):mode==="notice"?ui("No alerts or questions in this history.", "这段记录里没有提醒或提问。"):mode==="review"?ui("No verified reviews found yet.", "尚未找到有明确来源的互审记录。"):
+      mode==="terminal"?ui("No commands or output yet.", "暂无可显示的命令或输出。"):data.native && !data.history_matched?ui("PC window found. Conversation history will appear here when it can be matched.", "已识别电脑窗口。匹配到公开对话记录后，会在这里显示。"):ui("No history yet.", "暂时没有记录。");
     if(older) scroller.scrollTop=oldY+scroller.scrollHeight-oldHeight;
     else if(pinned) latest();
     else scroller.scrollTop=oldY;
@@ -685,7 +690,7 @@ export function projectDesk(api, refresh) {
   const panel=tools({api,active,perform,remember,stored,error,compose,questionView,redirect:()=>compose("redirect"),
     selectionChanged:composer,pictures:()=>[...pictures.values()]});
   async function perform(s,operation,params,legacyNotice){
-    if(!active(s)||busy||pendingFor(s.key))throw new Error("请先核对会话或查询上次回执。");
+    if(!active(s)||busy||pendingFor(s.key))throw new Error(ui("Check the session or look up the last receipt first.", "请先核对会话或查询上次回执。"));
     if(operation==="reply"&&draftHold(s))throw new Error(notices.draft);
     const stamp=epoch,item={target:s.key,version:s.version,ticket:crypto.randomUUID(),operation};
     if(legacyNotice)item.legacyNotice=legacyNotice;
@@ -699,14 +704,14 @@ export function projectDesk(api, refresh) {
       if(stamp!==epoch)return;
       locateReceipt(out,item,active(s)?"desk":"away");
       if(!active(s))return;
-      if(uncertain(out))throw new Error("未能确认结果，请核对画面或查询回执。");
-      if(out.status==="rejected")throw new Error("当前操作未被接受，请核对终端或问题是否已更新。");
+      if(uncertain(out))throw new Error(ui("Result unconfirmed. Check the screen or look up the receipt.", "未能确认结果，请核对画面或查询回执。"));
+      if(out.status==="rejected")throw new Error(ui("Action declined. Check whether the terminal or question changed.", "当前操作未被接受，请核对终端或问题是否已更新。"));
       return out;
     }catch(ex){
       if(stamp!==epoch)return;
       if(refused(ex)){clearTicket(item);keepNotice(item,"rejected",receiptView(item));}
       else if(active(s)&&pendingFor(s.key)){
-        const msg="结果未确认。请关闭面板后查回执，避免重复操作。";
+        const msg=ui("Result unconfirmed. Close this panel and check the receipt before trying again.", "结果未确认。请关闭面板后查回执，避免重复操作。");
         error(msg);throw new Error(msg);
       }
       if(active(s))error(ex.message);
@@ -715,22 +720,27 @@ export function projectDesk(api, refresh) {
       if(stamp===epoch){busy=false;controls();}
     }
   }
-  const unlink=el("button",{id:"desk-unlink",type:"button",className:"desk-link",textContent:"取消关联",
+  const unlink=el("button",{id:"desk-unlink",type:"button",className:"desk-link",textContent:ui("Unlink", "取消关联"),
     onclick:()=>{
       if(!active(current)||pendingFor(target)||busy)return;
       remember("draft-"+target,{version:current.version,text:$("desk-text").value});
       showAnswerTag();
-      error("已取消关联，保留的文字会作为普通消息发送。",true);
+      error(ui("Unlinked. This text will be sent as a regular message.", "已取消关联，保留的文字会作为普通消息发送。"),true);
     }});
   const tagLabel=el("span");
   const answerTag=el("div",{id:"desk-answer-tag",hidden:true},tagLabel,unlink);
+  onLanguageChange(() => {
+    checked.textContent=ui("I checked the PC window", "已核对原窗口");
+    checkDraft.firstElementChild.textContent=notices.draft;
+    unlink.textContent=ui("Unlink", "取消关联");
+  });
   $("desk-form").querySelector(".desk-input").before(answerTag);
   function showAnswerTag(){
     const draft=current&&!invalid&&stored("draft-"+target);
     answerTag.hidden=!draft?.reply_to||draft.version!==current?.version;
     unlink.disabled=busy||!!pendingFor(target);
     tagLabel.textContent=answerTag.hidden?"":current.reply_tokens&&!Object.values(current.reply_tokens).includes(draft.reply_to)?
-      "问题已更新，请核对原题":"已关联回答，请保留题目";
+      ui("Question updated. Check the original.", "问题已更新，请核对原题"):ui("Answer linked. Keep the question text.", "已关联回答，请保留题目");
   }
   function composer() {
     const s=current, pending=pendingFor(target);
@@ -746,23 +756,23 @@ export function projectDesk(api, refresh) {
     $("desk-send").disabled=busy || !s.can_send;
     $("desk-text").readOnly=!!pending;
     $("desk-to").textContent=[s.project,name(s.agent),"#"+handle(s)].join(" · ");
-    $("desk-send").textContent=(s.can_steer||s.can_redirect||s.status==="running"||(s.type==="session"&&s.can_send&&s.status==="working"))?"排队":s.type==="session"?"发原线程":"发送";
-    const notes=pending ? "查询只会读取电脑保存的回执。" :
-      s.prompts?.length ? "点「待答」回答问题。下面的输入框只会排队发送普通消息。" :
-      s.status==="blocked" ? "指令已保留，尚未执行。请在「任务与文件」中查看原因并手动重试。" :
-      s.primary ? "原工作台管理的任务，点「在原任务回复」可继续。" :
-      s.type==="archive" ? "已归档的互审记录，只供查阅。" :
-      s.can_steer ? (s.waiting?s.waiting+" 条消息排队中。":"") :
-      s.type==="session" ? (s.can_send ? "加入原线程队列，不打断当前步骤。" :
+    $("desk-send").textContent=(s.can_steer||s.can_redirect||s.status==="running"||(s.type==="session"&&s.can_send&&s.status==="working"))?ui("Queue", "排队"):s.type==="session"?ui("Send to thread", "发原线程"):ui("Send", "发送");
+    const notes=pending ? ui("This only checks the receipt saved on the PC.", "查询只会读取电脑保存的回执。") :
+      s.prompts?.length ? ui("Tap Questions to answer. The input below only queues regular messages.", "点「待答」回答问题。下面的输入框只会排队发送普通消息。") :
+      s.status==="blocked" ? ui("Message saved but not run. Check Task & files for details and retry manually.", "指令已保留，尚未执行。请在「任务与文件」中查看原因并手动重试。") :
+      s.primary ? ui("This task is managed by the original Workbench. Choose Reply in task to continue.", "原工作台管理的任务，点「在原任务回复」可继续。") :
+      s.type==="archive" ? ui("Archived review. Read-only.", "已归档的互审记录，只供查阅。") :
+      s.can_steer ? (s.waiting?s.waiting+ui(" queued.", " 条消息排队中。"):"") :
+      s.type==="session" ? (s.can_send ? ui("Queue in the original thread without interrupting the current step.", "加入原线程队列，不打断当前步骤。") :
         "") :
-      (s.waiting ? s.waiting+" 条消息排队中。" : s.status==="running"?"将在当前步骤结束后发送。":"");
-    $("desk-notice").textContent=turn&&s.can_send?"正在查看历史轮次，消息会发给当前的 "+name(s.agent)+"。"+notes:notes;
+      (s.waiting ? s.waiting+ui(" queued.", " 条消息排队中。") : s.status==="running"?ui("This will be sent after the current step.", "将在当前步骤结束后发送。"):"");
+    $("desk-notice").textContent=turn&&s.can_send?ui("Viewing a past turn. Your message will go to the current ", "正在查看历史轮次，消息会发给当前的 ")+name(s.agent)+ui(". ", "。")+notes:notes;
     syncNative(s,busy);
     if(!checkDraft.hidden)$("desk-send").disabled=$("desk-steer").disabled=$("desk-redirect").disabled=true;
-    if(s.can_terminal && !s.can_send)$("desk-notice").textContent="点「终端」查看电脑画面、输入文字或回答问题。";
+    if(s.can_terminal && !s.can_send)$("desk-notice").textContent=ui("Tap Terminal to view the PC screen, type or answer questions.", "点「终端」查看电脑画面、输入文字或回答问题。");
     if(s.can_terminal && s.native && !s.can_send)$("desk-form").hidden=true;
     $("desk-text").required=!panel.bundle();
-    if(panel.bundle())$("desk-text").placeholder="附上说明，或直接发送文件";
+    if(panel.bundle())$("desk-text").placeholder=ui("Add a note or send the files as they are", "附上说明，或直接发送文件");
   }
   $("desk-text").oninput=()=>{
     if(current && !invalid && current.native)syncNative(current,busy);
@@ -785,7 +795,7 @@ export function projectDesk(api, refresh) {
     if(!current.can_send) return;
     if(action==="steer"&&!current.can_steer || action==="redirect"&&!current.can_redirect)return;
     const bundle=panel.bundle();
-    const stamp=epoch, id=target, text=$("desk-text").value.trim() || (bundle?"请查看我传的文件":"");
+    const stamp=epoch, id=target, text=$("desk-text").value.trim() || (bundle?ui("Please review the files I uploaded", "请查看我传的文件"):"");
     if(!text){$("desk-text").focus();return;}
     if (inputIssue(current,text) || (current.native && !current.input_token)) return;
     const inputVersion=current.native ? current.input_token : current.version;
@@ -796,20 +806,20 @@ export function projectDesk(api, refresh) {
     const reply_slots=reply_to?draft.reply_slots:undefined;
     if(reply_to){
       if(!hasAnswers(text,draft.markers))
-        return error("请保留每道题的题目和答案。想发普通消息可点“取消关联”。尚未发送。");
+        return error(ui("Keep each question and answer. To send a regular message, tap Unlink. Nothing has been sent.", "请保留每道题的题目和答案。想发普通消息可点“取消关联”。尚未发送。"));
       if(draft.text.trim()!==text||current.prompts?.length||
          (current.reply_tokens&&!Object.values(current.reply_tokens).includes(reply_to)))
-        return error("问题已更新，请先核对原题和草稿。尚未发送。");
+        return error(ui("Question updated. Check the original and your draft. Nothing sent.", "问题已更新，请先核对原题和草稿。尚未发送。"));
       Object.assign(item,{reply_to,reply_slots});
     }
-    track(item);busy=true;composer();error("正在确认…",true);
+    track(item);busy=true;composer();error(ui("Checking…", "正在确认…"),true);
     try {
       const reply=await api("pc/"+id,{text,action,version:inputVersion,ticket:item.ticket,turn_token,bundle,reply_to,reply_slots});
       if(stamp===epoch)locateReceipt(reply,item,receiptView(item));
     } catch(ex) {
       if(stamp!==epoch)return;
       if(refused(ex)){clearTicket(item);keepNotice(item,"rejected",receiptView(item));}
-      if(receiptView(item)==="desk")error(refused(ex)?ex.message:"网络中断，发送未确认。点击「查回执」核对本次提交。");
+      if(receiptView(item)==="desk")error(refused(ex)?ex.message:ui("Connection lost. Delivery unconfirmed. Tap Check receipt to verify.", "网络中断，发送未确认。点击「查回执」核对本次提交。"));
     } finally {
       if(stamp===epoch){busy=false;controls();}
     }
@@ -821,7 +831,7 @@ export function projectDesk(api, refresh) {
     try{
       const reply=await api("pc/"+id+"/window",{version:current.version});
       if(stamp!==epoch || id!==target || invalid)return;
-      error(WINDOWS[reply.window]||"已请求打开窗口。",reply.window!=="failed");
+      error(WINDOWS[reply.window]||ui("Requested to open the window.", "已请求打开窗口。"),reply.window!=="failed");
       refresh();
     }catch(e){if(stamp===epoch && target===id)error(e.message);}
     finally{if(stamp===epoch && id===target)$("desk-reopen").disabled=false;}
@@ -834,7 +844,7 @@ export function projectDesk(api, refresh) {
     const changed=current && current.version!==data.version;
     if(changed){
       invalid=true;
-      error("会话身份已变更。请重新进入此会话后再发送。");
+      error(ui("Session changed. Reopen it before sending.", "会话身份已变更。请重新进入此会话后再发送。"));
       $("desk-notice").textContent="";
       $("desk-reopen").hidden=true;
       composer();
@@ -845,32 +855,32 @@ export function projectDesk(api, refresh) {
       if(draft?.version===data.version)$("desk-text").value=draft.text;
       else if(draft)remember("draft-"+target,null);
       const windowState=stored("opened-"+target);
-      if(windowState) {error(WINDOWS[windowState]||"已启动。",windowState!=="failed");remember("opened-"+target,null);}
+      if(windowState) {error(WINDOWS[windowState]||ui("Started.", "已启动。"),windowState!=="failed");remember("opened-"+target,null);}
       const delayed=stored("return-notice-"+target);
       if(delayed){
         if(delayed.version===data.version&&Object.hasOwn(notices,delayed.status))error(notices[delayed.status]);
         remember("return-notice-"+target,null);
       }
       if(!draftHold(data))remember("check-draft-"+target,null);
-      if(pendingFor(target))error("有一条发送尚未确认。请先查询原回执。");
+      if(pendingFor(target))error(ui("One message is still unconfirmed. Check its receipt first.", "有一条发送尚未确认。请先查询原回执。"));
     }
     current=data;
     reviewCount(data);
     const n=noticeCount(data),chip=$("desk-notice-count");
     chip.hidden=!n||unsynced(data);
     chip.textContent=n>99?"99+":n?String(n):"";
-    chip.parentElement.setAttribute("aria-label",n?"提醒和待答提问，共 "+n+" 条":data.answered_notice_count?"提醒记录，没有待回答的问题":"提醒和提问");
+    chip.parentElement.setAttribute("aria-label",n?ui("Alerts and open questions · ", "提醒和待答提问，共 ")+n+ui("", " 条"):data.answered_notice_count?ui("Alerts, no open questions", "提醒记录，没有待回答的问题"):ui("Alerts and questions", "提醒和提问"));
     for(const button of $("desk-mode").querySelectorAll("button")){
       const tab=button.dataset.mode;
       button.hidden=data.type==="archive" ? tab!=="review" : tab==="notice" && !data.notice_count && mode!=="notice";
-      if(tab==="terminal")button.textContent=(data.notice_count||mode==="notice"||data.turns>1)?"命令":"命令记录";
+      if(tab==="terminal")button.textContent=(data.notice_count||mode==="notice"||data.turns>1)?ui("Log", "命令"):ui("Logs", "命令记录");
     }
     if(mode==="notice" && data.last_notice?.id && data.items.some(e=>e.id===data.last_notice.id))
       remember("read-"+data.key,data.last_notice.id);
     if(data.type==="archive")mark($("desk-mode"),"review","mode");
     $("desk-job").hidden=!data.job_id;
     $("desk-job").href=(data.primary?"/":"")+"#/job/"+data.job_id;
-    $("desk-job").textContent=data.primary?"在原任务回复 ›":"任务与文件 ›";
+    $("desk-job").textContent=data.primary?ui("Reply in task ›", "在原任务回复 ›"):ui("Task & files ›", "任务与文件 ›");
     $("desk-reopen").hidden=!!data.primary || !data.job_id || ["open","opening"].includes(data.window);
     $("desk-title").replaceChildren(badge(data.agent),el("div",{},
       el("div",{className:"desk-heading"},el("h1",{textContent:data.type==="job" ? data.title.split(/[。！？\n]/u)[0] || data.title : data.title}),
@@ -880,13 +890,13 @@ export function projectDesk(api, refresh) {
     const select=$("desk-turn");
     select.hidden=!(data.turns>1);
     if(data.turns>1 && select.dataset.n!==String(data.turns)){
-      select.replaceChildren(new Option("最新 · "+data.turns,""),...Array.from({length:data.turns-1},(_,i)=>new Option("第 "+(i+1)+" 轮",String(i+1))));
+      select.replaceChildren(new Option(ui("Latest · ", "最新 · ")+data.turns,""),...Array.from({length:data.turns-1},(_,i)=>new Option(ui("Turn ", "第 ")+(i+1)+ui("", " 轮"),String(i+1))));
       select.dataset.n=String(data.turns);
     }
     select.value=turn;
     const links=["all","review"].includes(mode)?data.related||[]:[];
     $("desk-related").replaceChildren(...links.map(item=>el("a",{href:route(item.key),className:"related",textContent:
-      item.type==="archive"?"互审记录 · "+item.title+" ›":"互审 · "+name(item.lead)+" → "+name(item.agent)+"  /  "+item.title+" ›"})));
+      item.type==="archive"?ui("Review history · ", "互审记录 · ")+item.title+" ›":ui("Reviews · ", "互审 · ")+name(item.lead)+" → "+name(item.agent)+"  /  "+item.title+" ›"})));
     composer();
     if(!paging) events(data);
   }

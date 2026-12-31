@@ -24,8 +24,6 @@ DARK="#10332e"
 BLUE="#9cbfff"
 GOLD="#f3c681"
 RED="#ffaaa2"
-STATE={"running":"运行中","queued":"排队中","done":"已完成","failed":"失败","cancelled":"已停止",
-       "stopped":"已停止","routing":"准备中","needs_choice":"等待选择","blocked":"已拦截"}
 NAME={"codex":"Codex","claude":"Claude","gemini":"agy","kimi":"Kimi"}
 
 
@@ -46,10 +44,16 @@ def sections(data):
         yield "commands",block
 
 
-def summary(group):
+def summary(group,ui=None):
+    ui=ui or console.WindowLanguage()
     commands=sum(x.get("kind")=="command" for x in group)
     lines=sum(max(1,len(str(x.get("text") or "").splitlines())) for x in group if x.get("kind")=="output")
-    return "   ·   ".join([t for t in [f"{commands} 条命令" if commands else "",f"{lines} 行输出" if lines else ""] if t]) or "执行记录"
+    parts=[]
+    if commands:
+        parts.append(ui(f"{commands} command" if commands==1 else f"{commands} commands",f"{commands} 条命令"))
+    if lines:
+        parts.append(ui(f"{lines} output line" if lines==1 else f"{lines} output lines",f"{lines} 行输出"))
+    return "   ·   ".join(parts) or ui("Activity","执行记录")
 
 
 def same(data,jid,version):
@@ -65,6 +69,7 @@ def button(parent,label,cmd,*,solid=False):
 class Display:
     def __init__(self,root,jid,pending):
         self.root,self.jid,self.pending=root,jid,pending
+        self.ui=console.WindowLanguage(pending.parent)
         self.data={};self.version=None
         self.outgoing=queue.Queue()
         self.events=queue.Queue()
@@ -76,6 +81,7 @@ class Display:
         self.started=time.monotonic()
         self.fields=None
         self.online=False
+        self.lost=False
         self.sent_text=None
         self.last_action=""
         try:
@@ -98,7 +104,9 @@ class Display:
         header.pack(fill="x")
         self.logo=tk.Label(header,text="›_",bg=DARK,fg=MINT,font=("Consolas",16,"bold"),width=3,pady=6)
         self.logo.pack(side="left",padx=(0,14))
-        self.status=label(header,"连接中",MINT,(self.family,10,"bold"))
+        self.language_button=button(header,self.ui("中文","English"),self.change_language)
+        self.language_button.pack(side="right",padx=(10,0))
+        self.status=label(header,f=(self.family,10,"bold"))
         self.status.pack(side="right",padx=(10,0))
         self.project=label(header,"Workbench",TEXT,(self.family,14,"bold"))
         self.project.pack(fill="x")
@@ -109,18 +117,20 @@ class Display:
         controls.pack(fill="x",padx=24,pady=(12,0))
         self.round=label(controls,fg=TEXT,f=(self.family,10,"bold"))
         self.round.pack(side="left")
-        self.all_toggle=label(controls,"展开全部命令",MINT)
+        self.all_toggle=label(controls,self.ui("Expand commands","展开全部命令"),MINT)
         self.all_toggle.pack(side="right")
         self.all_toggle.configure(cursor="hand2")
         self.all_toggle.bind("<Button-1>",lambda e:self.expand())
-        self.latest=label(controls,"回到底部   ↓",BLUE)
+        self.latest=label(controls,self.ui("Latest   ↓","回到底部   ↓"),BLUE)
         self.latest.pack(side="right",padx=20)
         self.latest.configure(cursor="hand2")
         self.latest.bind("<Button-1>",lambda e:self.log.see("end"))
         self.footer=tk.Frame(root,bg=BG)
         self.footer.pack(side="bottom",fill="x",padx=22,pady=(0,14))
-        self.note=label(self.footer,"正在连接电脑上的会话…")
+        self.note_words=("Connecting to the PC session…","正在连接电脑上的会话…")
+        self.note=label(self.footer,self.ui(*self.note_words))
         self.note.pack(fill="x",pady=(3,7))
+        self.note.bind("<Configure>",lambda e:self.note.config(wraplength=max(240,e.width-5),justify="left"))
         surface=tk.Frame(self.footer,bg=TOP,highlightbackground=EDGE,highlightthickness=1)
         surface.pack(fill="x")
         self.entry=tk.Text(surface,height=3,wrap="word",font=self.plain,undo=True,insertbackground=MINT,
@@ -133,11 +143,11 @@ class Display:
         self.entry.bind("<FocusOut>",lambda e:surface.configure(highlightbackground=EDGE))
         row=tk.Frame(surface,bg=TOP)
         row.pack(fill="x",padx=10,pady=(0,9))
-        self.now=button(row,"立即插话",self.immediate,solid=True)
-        self.submit=button(row,"发送",lambda:self.send("send"))
-        self.check=button(row,"查回执",self.verify,solid=True)
-        self.forget=button(row,"放弃查询",self.abandon)
-        self.hint=label(row,"Enter 发送   ·   Shift + Enter 换行")
+        self.now=button(row,self.ui("Send now","立即插话"),self.immediate,solid=True)
+        self.submit=button(row,self.ui("Send","发送"),lambda:self.send("send"))
+        self.check=button(row,self.ui("Check receipt","查回执"),self.verify,solid=True)
+        self.forget=button(row,self.ui("Stop checking","放弃查询"),self.abandon)
+        self.hint=label(row,self.ui("Enter sends   ·   Shift+Enter ↵","Enter 发送   ·   Shift + Enter 换行"))
         self.hint.pack(side="left",padx=(3,8))
         frame=tk.Frame(root,bg=BG)
         frame.pack(fill="both",expand=True,padx=(8,13),pady=(4,0))
@@ -156,6 +166,7 @@ class Display:
         self.log.tag_bind("cmd","<Enter>",lambda e:self.log.configure(cursor="hand2"))
         self.log.tag_bind("cmd","<Leave>",lambda e:self.log.configure(cursor="arrow"))
         self.log.bind("<Control-a>",self.select_all)
+        self.show_status()
         self.buttons()
 
     def select_all(self,event):
@@ -173,8 +184,45 @@ class Display:
             self.immediate()
         return "break"
 
-    def say(self,text,tone=DIM):
-        self.note.config(text=text,fg=tone)
+    def say(self,words,tone=DIM):
+        self.note_words=words
+        self.note.config(text=self.ui(*words),fg=tone)
+
+    def change_language(self):
+        # Redraw only. In particular do not call paint(), which marks a
+        # disconnected session online, or touch any outstanding receipt.
+        self.ui.select(self.ui("zh-CN","en"))
+        self.language_button.config(text=self.ui("中文","English"))
+        self.latest.config(text=self.ui("Latest   ↓","回到底部   ↓"))
+        self.check.config(text=self.ui("Check receipt","查回执"))
+        self.forget.config(text=self.ui("Stop checking","放弃查询"))
+        self.note.config(text=self.ui(*self.note_words))
+        self.update_toggle()
+        self.show_status()
+        if self.data:
+            self.render(keep=True)
+        self.buttons()
+
+    def update_toggle(self):
+        self.all_toggle.config(text=self.ui("Collapse commands","收起全部命令") if self.show_all
+                               else self.ui("Expand commands","展开全部命令"))
+
+    def show_status(self):
+        data=self.data
+        if data:
+            waiting=self.online and data.get("waiting")
+            extra=self.ui(f"    ·    {waiting} queued",f"    ·    {waiting} 条排队中") if waiting else ""
+            self.round.configure(text=self.ui.turn(data.get("turn") or 1)+extra)
+        if self.online:
+            status=data["status"]
+            state=self.ui("Awaiting answer","等待回答") if data.get("prompts") else self.ui.status(status)
+            tone=GOLD if data.get("prompts") or status=="queued" else RED if status in ("failed","blocked") else MINT
+        elif self.lost:
+            # The last snapshot may be stale. Never present its state as current.
+            state,tone=self.ui("Reconnecting","正在重连"),GOLD
+        else:
+            state,tone=self.ui("Connecting","连接中"),MINT
+        self.status.configure(text="●  "+state,fg=tone)
 
     def buttons(self):
         s=self.data
@@ -184,17 +232,17 @@ class Display:
         if self.ticket and not self.working:
             self.check.pack(side="right")
             self.forget.pack(side="right",padx=7)
-            self.hint.config(text="查询不会重复发送")
+            self.hint.config(text=self.ui("Checking won’t resend","查询不会重复发送"))
         else:
             immediate=s.get("can_steer") or s.get("can_redirect")
             if immediate:
-                self.now.config(text="立即插话" if s.get("can_steer") else "中断续发",state="normal" if allowed else "disabled")
+                self.now.config(text=self.ui("Send now","立即插话") if s.get("can_steer") else self.ui("Stop & send","中断续发"),state="normal" if allowed else "disabled")
                 self.now.pack(side="right",padx=(7,0))
             queued=s.get("status") in ("running","queued","routing")
-            self.submit.config(text="排队" if queued else "发送",state="normal" if allowed else "disabled",
+            self.submit.config(text=self.ui("Queue","排队") if queued else self.ui("Send","发送"),state="normal" if allowed else "disabled",
                                bg=EDGE if immediate else MINT,fg=TEXT if immediate else DARK)
             self.submit.pack(side="right")
-            self.hint.config(text=("Enter 排队" if queued else "Enter 发送")+"   ·   Shift + Enter 换行")
+            self.hint.config(text=(self.ui("Enter queues","Enter 排队") if queued else self.ui("Enter sends","Enter 发送"))+self.ui("   ·   Shift+Enter ↵","   ·   Shift + Enter 换行"))
         self.entry.configure(state="disabled" if self.working else "normal")
 
     def expand(self,group=None):
@@ -205,7 +253,7 @@ class Display:
             self.expanded.remove(group)
         else:
             self.expanded.add(group)
-        self.all_toggle.config(text="收起全部命令" if self.show_all else "展开全部命令")
+        self.update_toggle()
         self.render(keep=True)
 
     def render(self,keep=False):
@@ -216,14 +264,14 @@ class Display:
         for tag in self.log.tag_names():
             if tag.startswith("group-"):
                 self.log.tag_delete(tag)
-        labels={"user":"你","notice":"需要你操作","queued":"你   ·   排队中","assistant":NAME.get(s.get("agent"),"AI"),
-                "info":"消息","review":"互审","error":"执行提示"}
+        labels={"user":self.ui("You","你"),"notice":self.ui("Needs you","需要你操作"),"queued":self.ui("You   ·   Queued","你   ·   排队中"),"assistant":NAME.get(s.get("agent"),"AI"),
+                "info":self.ui("Info","消息"),"review":self.ui("Review","互审"),"error":self.ui("Notice","执行提示")}
         for num,(role,block) in enumerate(sections(s)):
             if role=="commands":
                 key=(s.get("turn"),block[0]["id"])
                 opened=self.show_all != (key in self.expanded)
                 link=f"group-{num}"
-                self.log.insert("end",("▾   " if opened else "▸   ")+summary(block)+("    收起" if opened else "    查看详情")+"\n",("cmd",link))
+                self.log.insert("end",("▾   " if opened else "▸   ")+summary(block,self.ui)+(self.ui("    Collapse","    收起") if opened else self.ui("    Details","    查看详情"))+"\n",("cmd",link))
                 self.log.tag_bind(link,"<Button-1>",lambda e,k=key:self.expand(k))
                 if opened:
                     for x in block:
@@ -231,7 +279,7 @@ class Display:
                 continue
             if role not in labels:
                 role="info"
-            self.log.insert("end",labels[role]+("   ·   插话" if block.get("steered") else "")+"\n","by-"+role)
+            self.log.insert("end",labels[role]+(self.ui("   ·   Sent now","   ·   插话") if block.get("steered") else "")+"\n","by-"+role)
             text=block.get("text","").rstrip()
             for i,part in enumerate(re.split(r"(\*\*[^*\n]+\*\*|\x60[^\x60\n]+\x60)",text)):
                 if i%2:
@@ -241,7 +289,7 @@ class Display:
                     self.log.insert("end",part,"copy")
             self.log.insert("end","\n","copy")
         if not s.get("items"):
-            self.log.insert("end","\n等待第一条消息…\n","by-info")
+            self.log.insert("end",self.ui("\nWaiting for the first message…\n","\n等待第一条消息…\n"),"by-info")
         self.log.configure(state="disabled")
         if keep or last<.98:
             self.log.yview_moveto(first)
@@ -260,24 +308,21 @@ class Display:
         self.logo.configure(text={"Codex":"›_","Claude":"✳","Kimi":"K","agy":"✦"}.get(agent,"W"))
         self.project.configure(text=str(data["project"])[:48])
         self.subtitle.configure(text="    /    ".join(x for x in [agent,data.get("model"),"#"+self.jid[-6:]] if x))
-        status=data["status"]
-        self.status.configure(text="●  "+("等待回答" if data.get("prompts") else STATE.get(status,status)),
-            fg=GOLD if data.get("prompts") or status=="queued" else RED if status in ("failed","blocked") else MINT)
-        self.round.configure(text=f"第 {data.get('turn') or 1} 轮"+(f"    ·    {data['waiting']} 条排队中" if data.get("waiting") else ""))
+        self.show_status()
         next_content=(data.get("turn"),data.get("items"))
         if next_content!=self.content:
             self.render();self.content=next_content
         if first or resumed:
-            self.say("有一次发送未确认。请先查询回执。" if self.ticket else "与手机同步   ·   关闭窗口后，任务仍会继续。")
+            self.say(("Delivery unconfirmed. Check the receipt first.","有一次发送未确认。请先查询回执。") if self.ticket else ("Synced with your phone   ·   Closing this window leaves the task running.","与手机同步   ·   关闭窗口后，任务仍会继续。"))
         if data.get("prompts"):
-            self.say("Codex 正在提问。请在手机的「待答」中查看选项并提交回答。",GOLD)
+            self.say(("Codex has a question. Open Questions on your phone to answer.","Codex 正在提问。请在手机的「待答」中查看选项并提交回答。"),GOLD)
         self.buttons()
 
     def immediate(self):
         if self.data.get("can_steer"):
             self.send("steer")
         elif self.data.get("can_redirect") and self.entry.get("1.0","end-1c").strip():
-            if messagebox.askokcancel("中断续发","停止当前步骤，在原会话继续这条消息？",parent=self.root):
+            if messagebox.askokcancel(self.ui("Stop & send","中断续发"),self.ui("Stop this step and continue with the new message in the same session?","停止当前步骤，在原会话继续这条消息？"),parent=self.root):
                 self.send("redirect")
 
     def send(self,action):
@@ -292,7 +337,7 @@ class Display:
         try:
             self.pending.write_text(json.dumps({"ticket":ticket}),encoding="ascii")
         except OSError:
-            self.say("无法保存回执编号，尚未发送。",RED)
+            self.say(("Couldn’t save the receipt. Nothing was sent.","无法保存回执编号，尚未发送。"),RED)
             return
         self.ticket=ticket;self.sent_text=text;self.last_action=action
         body={"version":self.version,"text":text,"ticket":ticket}
@@ -302,7 +347,7 @@ class Display:
 
     def enqueue(self,operation,payload):
         self.working=True;self.buttons()
-        self.say("正在核对回执…" if operation=="lookup" else "正在发送…")
+        self.say(("Checking receipt…","正在核对回执…") if operation=="lookup" else ("Sending…","正在发送…"))
         self.outgoing.put((operation,payload))
 
     def verify(self):
@@ -310,7 +355,7 @@ class Display:
             self.enqueue("lookup",{"ticket":self.ticket})
 
     def abandon(self):
-        if self.ticket and not self.working and messagebox.askokcancel("放弃回执","不会撤回已送达的指令。再次发送可能重复执行。",parent=self.root):
+        if self.ticket and not self.working and messagebox.askokcancel(self.ui("Stop checking","放弃回执"),self.ui("Delivered instructions will stay in place. Sending again could run them twice.","不会撤回已送达的指令。再次发送可能重复执行。"),parent=self.root):
             self.reset_ticket()
             self.buttons()
 
@@ -326,12 +371,12 @@ class Display:
             if self.entry.get("1.0","end-1c").strip()==self.sent_text:
                 self.entry.delete("1.0","end")
             self.reset_ticket()
-            self.say({"steered":"已插入当前这一轮。","redirecting":"正在停止当前步骤，随后继续。","accepted":"已收到消息。"}[status],MINT)
+            self.say({"steered":("Sent to the current turn.","已插入当前这一轮。"),"redirecting":("Stopping this step. Your message will follow.","正在停止当前步骤，随后继续。"),"accepted":("Message received.","已收到消息。")}[status],MINT)
         elif status in ("rejected","blocked"):
             self.reset_ticket()
-            self.say("消息未发送，当前轮次或权限已变化。",RED)
+            self.say(("Nothing sent. The turn or permissions changed.","消息未发送，当前轮次或权限已变化。"),RED)
         else:
-            self.say("结果未确认，请核对记录或查询回执。",GOLD)
+            self.say(("Delivery unconfirmed. Check the log or your receipt.","结果未确认，请核对记录或查询回执。"),GOLD)
         self.buttons()
 
     def poll(self):
@@ -340,8 +385,10 @@ class Display:
             if kind=="expired":
                 self.close();return
             if kind=="offline":
-                self.online=False;self.working=False
-                self.say("连接中断，正在重连。"+("发送未确认，请先查回执。" if self.ticket else ""),GOLD)
+                self.online=False;self.working=False;self.lost=True
+                self.show_status()
+                self.say(("Reconnecting. Check the receipt before sending again.","连接中断，正在重连。发送未确认，请先查回执。")
+                         if self.ticket else ("Reconnecting…","连接中断，正在重连。"),GOLD)
                 self.buttons()
             elif kind=="answer":
                 self.accept(payload)

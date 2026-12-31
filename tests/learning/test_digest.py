@@ -10,8 +10,11 @@ from teach_me.store import Store
 
 
 class FakeHub:
-    def __init__(self, viewers=True):
-        self.viewers, self.sent = viewers, []
+    def __init__(self, viewers=True, language="zh-CN"):
+        self.viewers, self.language, self.sent = viewers, language, []
+
+    def viewer_language(self, rid):
+        return self.language
 
     def has_viewers(self, rid):
         return self.viewers
@@ -112,3 +115,14 @@ def test_digest_sees_whole_edits(store):
     d = digester(store, FakeHub())
     run(d, store)
     assert "关键改动" in d.prompts[0]
+
+
+def test_digest_follows_the_reader_and_keeps_the_log_verbatim(store):
+    asked = []
+    for n, tag in enumerate(("en", "zh-CN"), 1):
+        turn(store, n)
+        d = digester(store, FakeHub(language=tag))
+        run(d, store)
+        asked += d.prompts
+    assert "in English" in asked[0] and "用中文写" not in asked[0] and "改文件1" in asked[0]
+    assert "用中文写" in asked[1] and "改文件2" in asked[1]
