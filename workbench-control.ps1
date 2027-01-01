@@ -34,6 +34,7 @@ if ($Lang -eq 'zh') {
         status_checking = '● 检查中...'
         status_running = '● 运行中（PID {0}）'
         status_stopped = '● 未运行'
+        status_foreign = '● 端口 {0} 被其他程序占用'
         status_starting = '● 正在启动...'
         status_stopping = '● 正在停止...'
         status_restarting = '● 正在重启...'
@@ -59,14 +60,15 @@ if ($Lang -eq 'zh') {
         btn_copy = '复制'
         btn_reset = '重置口令'
         pass_hint = '重置后所有已登录设备（含手机）都会退出，需要用新口令重新登录。'
-        footer = '关闭本窗口不会停止服务；「保存设置」会重启服务，运行中的任务会中断。'
+        footer = '关闭本窗口不会停止服务；「保存设置」会重启服务，运行中的任务不受影响。'
         feedback_saved = '设置已保存，服务已重启。'
         feedback_saved_stopped = '设置已保存（服务未运行，下次启动生效）。'
         feedback_copied = '口令已复制到剪贴板。'
         feedback_reset = '新口令已生成，旧登录已全部失效。'
         msg_start_timeout = "启动超时：16 秒内未监听 {0}。`n请查看日志：{1}"
         msg_stop_timeout = '未能在 5 秒内停止服务，请稍后重试。'
-        msg_save_confirm = '保存后需要重启服务才能生效，正在运行的任务会被中断。继续吗？'
+        msg_stop_confirm = "停止 Workbench 服务？`n界面会暂时无法访问；正在运行的任务会继续在后台运行，重新启动后仍可查看。"
+        msg_save_confirm = '保存设置需要重启服务才能生效，界面会短暂断开；正在运行的任务不受影响。继续吗？'
         msg_restart_failed = '设置已保存，但服务重启失败，请点「启动」重试。'
         msg_reset_confirm = "重置口令后，所有已登录的设备（包括手机）都会退出登录，需要用新口令重新登录。`n确定继续吗？"
         msg_reset_failed = '口令重置失败（退出码 {0}）。'
@@ -74,6 +76,7 @@ if ($Lang -eq 'zh') {
         msg_copy_failed = '复制失败：{0}'
         err_no_uv = '找不到 uv.exe，请先按 README 安装 uv。'
         err_no_config = '找不到配置文件：{0}。请先按 docs/setup.md 运行 setup。'
+        err_port_busy = '端口 {0} 被其他程序占用，不是本目录的 Workbench。'
         msg_shortcut_created = '已创建快捷方式：{0}'
         not_configured = '（未配置）'
         apply_format = '格式：-Apply "桌面发现(0/1),最大并行数,超时小时"'
@@ -86,6 +89,7 @@ if ($Lang -eq 'zh') {
         status_checking = '● Checking...'
         status_running = '● Running (PID {0})'
         status_stopped = '● Not running'
+        status_foreign = '● Port {0} is in use by another program'
         status_starting = '● Starting...'
         status_stopping = '● Stopping...'
         status_restarting = '● Restarting...'
@@ -111,14 +115,15 @@ if ($Lang -eq 'zh') {
         btn_copy = 'Copy'
         btn_reset = 'Reset'
         pass_hint = 'Resetting signs out every device, phones included; sign in again with the new passcode.'
-        footer = 'Closing this window leaves the server running. Saving settings restarts it and interrupts jobs.'
+        footer = 'Closing this window leaves the server running. Saving settings restarts it; running jobs continue.'
         feedback_saved = 'Settings saved and the server restarted.'
         feedback_saved_stopped = 'Settings saved. They apply the next time the server starts.'
         feedback_copied = 'Passcode copied to clipboard.'
         feedback_reset = 'New passcode generated; earlier sign-ins no longer work.'
         msg_start_timeout = "Start timed out: nothing is listening on {0} after 16 seconds.`nSee the log: {1}"
         msg_stop_timeout = 'The server did not stop within 5 seconds. Try again.'
-        msg_save_confirm = 'Saving restarts the server to apply the change and interrupts running jobs. Continue?'
+        msg_stop_confirm = "Stop the Workbench server?`nThe page becomes unavailable; running jobs keep running and can be followed again after you start it."
+        msg_save_confirm = 'Saving restarts the server to apply the change; the page briefly disconnects and running jobs are unaffected. Continue?'
         msg_restart_failed = 'Settings saved, but the server did not restart. Choose Start to try again.'
         msg_reset_confirm = "Resetting the passcode signs out every device, phones included; you will need the new passcode to sign in again.`nContinue?"
         msg_reset_failed = 'Resetting the passcode failed (exit code {0}).'
@@ -126,6 +131,7 @@ if ($Lang -eq 'zh') {
         msg_copy_failed = 'Could not copy: {0}'
         err_no_uv = 'uv.exe was not found. Install uv as the README describes.'
         err_no_config = 'No config found: {0}. Run setup as docs/setup.md describes first.'
+        err_port_busy = 'Port {0} is in use by another program, not this Workbench folder.'
         msg_shortcut_created = 'Shortcut created: {0}'
         not_configured = '(not configured)'
         apply_format = 'Format: -Apply "desktop(0/1),max parallel,timeout hours"'
@@ -155,8 +161,47 @@ function Get-ListenerPid {
     return $null
 }
 
+function Get-ProcessChain([int]$ProcessId) {
+    $chain = @()
+    $cur = $ProcessId
+    for ($i = 0; $i -lt 8 -and $cur; $i++) {
+        $p = Get-CimInstance Win32_Process -Filter "ProcessId=$cur" -ErrorAction SilentlyContinue
+        if (-not $p) { break }
+        $chain += $p
+        $cur = [int]$p.ParentProcessId
+    }
+    return $chain
+}
+
+function Test-InRoot([string]$ExePath) {
+    if (-not $ExePath) { return $false }
+    try {
+        $root = [System.IO.Path]::GetFullPath($Root).TrimEnd('\') + '\'
+        return ([System.IO.Path]::GetFullPath($ExePath)).StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)
+    } catch { return $false }
+}
+
+# A listener on the port only counts when its process chain contains a Workbench server started from this folder.
+$script:portVerdict = @{ Pid = $null; State = '' }
+function Get-WorkbenchState {
+    $lp = Get-ListenerPid
+    if (-not $lp) {
+        $script:portVerdict = @{ Pid = $null; State = '' }
+        return @{ State = 'stopped' }
+    }
+    if ($script:portVerdict.Pid -eq $lp) { return $script:portVerdict }
+    $ours = Get-ProcessChain $lp | Where-Object {
+        $_.ExecutablePath -and (Test-InRoot $_.ExecutablePath) -and ($_.CommandLine -match '-m\s+workbench\s+run')
+    } | Select-Object -First 1
+    if ($ours) { $script:portVerdict = @{ State = 'running'; Pid = $lp } }
+    else { $script:portVerdict = @{ State = 'foreign'; Pid = $lp } }
+    return $script:portVerdict
+}
+
 function Start-Workbench {
-    if (Get-ListenerPid) { return $true }
+    $state = Get-WorkbenchState
+    if ($state.State -eq 'running') { return $true }
+    if ($state.State -eq 'foreign') { throw ($T.err_port_busy -f $Port) }
     if (-not $Uv) { throw $T.err_no_uv }
     if (-not (Test-Path -LiteralPath $ConfigFile)) { throw ($T.err_no_config -f $ConfigFile) }
     Start-Process -FilePath $Uv -ArgumentList @('run', '--locked', 'python', '-m', 'workbench', 'run') `
@@ -169,22 +214,12 @@ function Start-Workbench {
 }
 
 function Stop-Workbench {
-    $lp = Get-ListenerPid
-    if (-not $lp) { return $true }
-    $chain = @()
-    $cur = $lp
-    for ($i = 0; $i -lt 8 -and $cur; $i++) {
-        $p = Get-CimInstance Win32_Process -Filter "ProcessId=$cur" -ErrorAction SilentlyContinue
-        if (-not $p) { break }
-        $chain += $p
-        $cur = [int]$p.ParentProcessId
-    }
-    $top = $chain | Where-Object { $_.CommandLine -match '-m\s+workbench\s+run' } | Select-Object -Last 1
-    if ($top) {
-        & taskkill.exe /PID $top.ProcessId /T /F 2>$null | Out-Null
-    } else {
-        & taskkill.exe /PID $lp /T /F 2>$null | Out-Null
-    }
+    $state = Get-WorkbenchState
+    if ($state.State -eq 'stopped') { return $true }
+    if ($state.State -ne 'running') { throw ($T.err_port_busy -f $Port) }
+    # End only the server process itself: running jobs and native terminal windows are
+    # separate processes and survive a service restart (see the note at the top of workbench/jobs.py).
+    & taskkill.exe /PID $state.Pid /F 2>$null | Out-Null
     for ($i = 0; $i -lt 25; $i++) {
         Start-Sleep -Milliseconds 200
         if (-not (Get-ListenerPid)) { return $true }
@@ -203,7 +238,23 @@ function Save-ConfigSettings([bool]$desktop, [int]$maxParallel, [double]$timeout
     $cfg | Add-Member -NotePropertyName max_parallel -NotePropertyValue $maxParallel -Force
     $cfg | Add-Member -NotePropertyName job_timeout -NotePropertyValue $timeoutSeconds -Force
     $json = $cfg | ConvertTo-Json -Depth 6
-    [System.IO.File]::WriteAllText($ConfigFile, $json, (New-Object System.Text.UTF8Encoding($false)))
+    # Write a temporary file first and replace the original, like write_private() in workbench/config.py.
+    $tmp = Join-Path (Split-Path -Parent $ConfigFile) ('.config-' + [guid]::NewGuid().ToString('N') + '.tmp')
+    try {
+        [System.IO.File]::WriteAllText($tmp, $json, (New-Object System.Text.UTF8Encoding($false)))
+        foreach ($delay in @(10, 30, 80, 200, 400, 0)) {
+            try {
+                [System.IO.File]::Replace($tmp, $ConfigFile, [System.Management.Automation.Language.NullString]::Value)
+                $tmp = $null
+                break
+            } catch {
+                if ($delay -eq 0) { throw }
+                Start-Sleep -Milliseconds $delay
+            }
+        }
+    } finally {
+        if ($tmp -and (Test-Path -LiteralPath $tmp)) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+    }
 }
 
 $config = Read-Config
@@ -228,12 +279,19 @@ if ($cfgTimeoutH -gt 24) { $cfgTimeoutH = 24 }
 $cfgTimeoutH = [math]::Round($cfgTimeoutH, 1)
 
 if ($Status) {
-    $lp = Get-ListenerPid
-    if ($lp) { Write-Output "running $lp" } else { Write-Output 'stopped' }
+    $state = Get-WorkbenchState
+    if ($state.State -eq 'running') { Write-Output "running $($state.Pid)" }
+    elseif ($state.State -eq 'foreign') { Write-Output "port-in-use $($state.Pid)" }
+    else { Write-Output 'stopped' }
     exit 0
 }
 if ($Stop) {
-    if (Stop-Workbench) { Write-Output 'stopped'; exit 0 } else { Write-Output 'stop failed'; exit 1 }
+    try {
+        if (Stop-Workbench) { Write-Output 'stopped'; exit 0 } else { Write-Output 'stop failed'; exit 1 }
+    } catch {
+        Write-Output $_.Exception.Message
+        exit 1
+    }
 }
 if ($Start) {
     try {
@@ -567,13 +625,19 @@ function Show-Feedback([string]$text) {
 }
 
 $script:update = {
-    $lp = Get-ListenerPid
-    if ($lp) {
-        $script:lblState.Text = ($T.status_running -f $lp)
+    $state = Get-WorkbenchState
+    if ($state.State -eq 'running') {
+        $script:lblState.Text = ($T.status_running -f $state.Pid)
         $script:lblState.ForeColor = [WbTheme]::Success
         $script:btnStart.Enabled = $false
         $script:btnStop.Enabled = $true
         $script:btnOpen.Enabled = $true
+    } elseif ($state.State -eq 'foreign') {
+        $script:lblState.Text = ($T.status_foreign -f $Port)
+        $script:lblState.ForeColor = [WbTheme]::Danger
+        $script:btnStart.Enabled = $false
+        $script:btnStop.Enabled = $false
+        $script:btnOpen.Enabled = $false
     } else {
         $script:lblState.Text = $T.status_stopped
         $script:lblState.ForeColor = [WbTheme]::TextSecondary
@@ -601,6 +665,8 @@ $script:btnStart.Add_Click({
 })
 $script:btnStop.Add_Click({
     try {
+        $ans = [System.Windows.Forms.MessageBox]::Show($T.msg_stop_confirm, $T.title, 'YesNo', 'Question')
+        if ($ans -ne [System.Windows.Forms.DialogResult]::Yes) { return }
         $script:form.Cursor = [System.Windows.Forms.Cursors]::WaitCursor
         $script:lblState.Text = $T.status_stopping
         $script:lblState.ForeColor = [WbTheme]::TextSecondary
@@ -626,7 +692,9 @@ $script:btnSave.Add_Click({
         $hours = [double]$script:numTimeout.Value
         if ($maxp -lt 1 -or $maxp -gt 8) { throw $T.apply_max_range }
         if ($hours -lt 0.5 -or $hours -gt 24) { throw $T.apply_timeout_range }
-        $running = [bool](Get-ListenerPid)
+        $state = Get-WorkbenchState
+        if ($state.State -eq 'foreign') { throw ($T.err_port_busy -f $Port) }
+        $running = $state.State -eq 'running'
         if ($running) {
             $ans = [System.Windows.Forms.MessageBox]::Show($T.msg_save_confirm, $T.title, 'YesNo', 'Question')
             if ($ans -ne [System.Windows.Forms.DialogResult]::Yes) { return }
@@ -688,7 +756,9 @@ $script:btnReset.Add_Click({
         $ans = [System.Windows.Forms.MessageBox]::Show($T.msg_reset_confirm, $T.title, 'YesNo', 'Warning')
         if ($ans -ne [System.Windows.Forms.DialogResult]::Yes) { return }
         $script:form.Cursor = [System.Windows.Forms.Cursors]::WaitCursor
-        $wasRunning = [bool](Get-ListenerPid)
+        $state = Get-WorkbenchState
+        if ($state.State -eq 'foreign') { throw ($T.err_port_busy -f $Port) }
+        $wasRunning = $state.State -eq 'running'
         if ($wasRunning) { [void](Stop-Workbench) }
         if (-not $Uv) { throw $T.err_no_uv }
         Push-Location -LiteralPath $Root
