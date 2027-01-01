@@ -37,10 +37,16 @@ class Proc:
     started: float
 
 
+def desktop_app(exe) -> bool:
+    """The Claude desktop app is also called claude.exe. An unreadable path counts as a session."""
+    return bool(re.match(r"[a-z]:\\(?:program files\\windowsapps\\claude_|users\\[^\\]+\\appdata\\local\\anthropicclaude\\)", exe or "", re.I))
+
+
 def ask_claude_sessions() -> str:
     exe = program("claude")
     if not Path(exe[0]).is_file():
-        if any((p.info["name"] or "").lower() == "claude.exe" for p in psutil.process_iter(["name"])):
+        if any((p.info["name"] or "").lower() == "claude.exe" and not desktop_app(p.info["exe"])
+               for p in psutil.process_iter(["name", "exe"])):
             raise OSError("An unlisted Claude session is running")
         return "[]"
     done = subprocess.run([*exe, "agents", "--json"], capture_output=True, timeout=30,

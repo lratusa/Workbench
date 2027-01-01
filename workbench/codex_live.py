@@ -5,6 +5,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 import threading
 from pathlib import Path
 
@@ -51,6 +52,10 @@ class Refused(Exception):
     pass
 
 
+class NotRunning(Exception):
+    """Codex's background service is off, so it holds no threads. Any other failure stays an error."""
+
+
 def _rpc(ws):
     seq = 0
 
@@ -89,12 +94,27 @@ def _read(ws):
             break
 
 
+def _nobody_there(proc, said):
+    """True only if Codex itself says so. A service that is there but fails to answer may still hold threads."""
+    try:
+        code = proc.wait(2)
+    except subprocess.TimeoutExpired:
+        return False
+    said.seek(0)
+    words = said.read(16384)
+    if code == 2:
+        return b"unrecognized subcommand" in words  # an older Codex, without this service
+    # No socket file (2, or 10050 on Windows), or one left behind with nobody listening (111, or 10061 on Windows).
+    return code == 1 and bool(re.search(rb"failed to connect to socket.*os error (2|111|10050|10061)\)", words, re.S))
+
+
 def _proxy(operation):
     """The proxy connects to the existing local control socket. The Host is only the HTTP upgrade label."""
     import websocket
     args = [*program(), "app-server", "proxy"]
-    with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                          env=agents.child_env(), creationflags=agents.NO_WINDOW) as proc:
+    with (tempfile.TemporaryFile() as said,
+          subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=said,
+                           env=agents.child_env(), creationflags=agents.NO_WINDOW) as proc):
         def expire():
             if proc.poll() is None:
                 agents.kill_tree(proc.pid)
@@ -103,7 +123,12 @@ def _proxy(operation):
         timer.daemon = True
         timer.start()
         try:
-            socket = websocket.create_connection("ws://localhost/", socket=_Pipes(proc), suppress_origin=True, timeout=4)
+            try:
+                socket = websocket.create_connection("ws://localhost/", socket=_Pipes(proc), suppress_origin=True, timeout=4)
+            except (websocket.WebSocketException, OSError) as error:
+                if _nobody_there(proc, said):
+                    raise NotRunning from error
+                raise
             return operation(socket)
         finally:
             timer.cancel()
@@ -113,7 +138,10 @@ def _proxy(operation):
 def loaded():
     if not Path(program()[0]).is_file():
         return []
-    return _proxy(lambda ws: list(_read(ws)))
+    try:
+        return _proxy(lambda ws: list(_read(ws)))
+    except NotRunning:
+        return []
 
 
 def steer_params(sid,turn,text,ticket,images=()):

@@ -1,11 +1,12 @@
 """The mobile display shows public conversation and tool events, never private model fields."""
 import json
 import sqlite3
+import sys
 from pathlib import Path
 
 import pytest
 
-from workbench import agents, sessions
+from workbench import agents, codex_live, sessions
 
 
 def save(path, *xs):
@@ -346,6 +347,39 @@ def test_many_ambiguous_legacy_rows_and_bad_inputs_are_harmless(tmp_path):
              {"type":"assistant","message":{"content":[{"type":"text","text":{}}]}})
     assert texts(page(log))==["ok"]
     assert sessions._last("claude",sessions._tail(log)) == "ok"
+
+
+@pytest.mark.parametrize("message, code, nobody", [
+    ("Error: failed to connect to socket at C:\\x\\app-server-control.sock\n\nCaused by:\n    off (os error 10050)", 1, True),
+    ("Error: failed to connect to socket at C:\\x\\app-server-control.sock\n\nCaused by:\n    denied (os error 10013)", 1, False),
+    ("Error: failed to connect to socket at C:\\x\\app-server-control.sock\n\nCaused by:\n    busy (os error 10060)", 1, False),
+    ("error: unrecognized subcommand 'proxy'", 2, True), ("Error: something else went wrong", 1, False)])
+def test_codex_without_its_background_service_has_no_loaded_threads(tmp_path, monkeypatch, message, code, nobody):
+    """Codex is often installed while its service is off. That must not count as an unreadable PC, which blocks every task."""
+    fake = tmp_path / "codex.py"
+    fake.write_text(f"import sys\nprint({message!r}, file=sys.stderr)\nsys.exit({code})\n", "utf-8")
+    monkeypatch.setattr(codex_live, "program", lambda: [sys.executable, str(fake)])
+    s = sessions.Sessions(tmp_path, claude=lambda: "[]", procs=lambda: [], loaded=codex_live.loaded)
+    if nobody:
+        assert codex_live.loaded() == [] and s.project_snapshot() == []
+    else:
+        with pytest.raises(RuntimeError, match="incomplete"):
+            s.project_snapshot()
+
+
+@pytest.mark.parametrize("exe, blocks", [
+    (r"C:\Program Files\WindowsApps\Claude_1.9.0.0_x64__pzs8sxrjxfjjc\app\Claude.exe", False),
+    (r"C:\Users\me\AppData\Local\AnthropicClaude\app-1.9.0\claude.exe", False),
+    (r"C:\tools\claude.exe", True), (r"D:\x\AnthropicClaude\claude.exe", True), (None, True)])
+def test_claude_desktop_app_is_not_an_unlisted_session(tmp_path, monkeypatch, exe, blocks):
+    from types import SimpleNamespace
+    monkeypatch.setattr(sessions, "program", lambda agent: [str(tmp_path / "missing.exe")])
+    monkeypatch.setattr(sessions.psutil, "process_iter", lambda fields: [SimpleNamespace(info={"name": "claude.exe", "exe": exe})])
+    if blocks:
+        with pytest.raises(OSError, match="unlisted"):
+            sessions.ask_claude_sessions()
+    else:
+        assert sessions.ask_claude_sessions() == "[]"
 
 
 def test_native_loaded_codex_wins_over_directory_guess_and_filters_internal_and_outside(tmp_path):
