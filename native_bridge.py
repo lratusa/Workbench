@@ -40,6 +40,12 @@ def installed_programs(home, local, prefixes):
     return providers, kimi, frozenset(paths)
 
 
+def kimi_standalone(home):
+    """The self-contained Kimi CLI installed under KIMI_CODE_HOME/bin, beside the npm pair."""
+    root = Path(os.environ.get("KIMI_CODE_HOME") or Path(home) / ".kimi-code").expanduser()
+    return root / "bin" / "kimi.exe"
+
+
 _home = Path.home()
 PROVIDERS, KIMI, _CODEX_PATHS = installed_programs(
     _home, Path(os.environ.get("LOCALAPPDATA") or _home/"AppData/Local"),
@@ -47,10 +53,15 @@ PROVIDERS, KIMI, _CODEX_PATHS = installed_programs(
      Path(os.environ.get("ProgramFiles") or r"C:\Program Files")/"nodejs",
      _home/"anaconda3"],
 )
+KIMI_EXE = kimi_standalone(_home)
 
 
 def _allowed_executable(agent, path):
-    return path == PROVIDERS[agent] or (agent == "codex" and path in _CODEX_PATHS)
+    if agent == "codex":
+        return path == PROVIDERS[agent] or path in _CODEX_PATHS
+    if agent == "kimi":
+        return path == PROVIDERS["kimi"] or path == KIMI_EXE
+    return path == PROVIDERS[agent]
 
 
 STATUSES = frozenset("wait ready version busy occupied draft unavailable closed".split())
@@ -200,8 +211,13 @@ class Registry:
                 not _allowed_executable(reg["agent"],Path(child.exe())) or Path(reg["exe"])!=Path(child.exe()) or
                 Path(proc.cwd())!=folder or Path(child.cwd())!=folder):
                 return None
-            if reg["agent"]=="kimi" and Path(child.cmdline()[1])!=KIMI:
-                return None
+            if reg["agent"]=="kimi":
+                line=child.cmdline()[1:]
+                if Path(child.exe())==KIMI_EXE:
+                    if line:
+                        return None
+                elif not line or Path(line[0])!=KIMI:
+                    return None
             reg["started"]=reg["child_born"]/1e7-11644473600
             return reg
         except (ValueError,TypeError,KeyError,IndexError,OverflowError,psutil.Error,OSError,RuntimeError):
@@ -219,8 +235,9 @@ class Registry:
             if not self.host.is_file() or not _plain(self.host) or not _plain(self.host.parent):
                 return []
             return [agent for agent,program in PROVIDERS.items()
-                    if (any(p.is_file() for p in _CODEX_PATHS) if agent=="codex" else program.is_file())
-                    and (agent!="kimi" or KIMI.is_file())]
+                    if ((any(p.is_file() for p in _CODEX_PATHS) if agent=="codex" else
+                         (KIMI_EXE.is_file() or (program.is_file() and KIMI.is_file())) if agent=="kimi" else
+                         program.is_file()))]
         except OSError:
             return []
 

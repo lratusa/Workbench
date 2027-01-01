@@ -70,7 +70,7 @@ Copy-Item -LiteralPath "terminal\target\release\workbench-terminal.exe" -Destina
 & (Join-Path $bin "Workbench-Terminal.exe") --doctor
 ```
 
-新双控窗口的适配器检查版本、进程、项目与窗口状态。当前匹配的版本为 Codex CLI 0.180.0、Claude Code 2.1.358、Kimi Code 2.5.1、Antigravity CLI 1.6.6。版本匹配也需要会话本身允许操作。不要为通过检查而降级软件。
+新双控窗口的适配器检查版本、进程、项目与窗口状态。当前匹配的版本为 Codex CLI 0.180.0、Claude Code 2.1.358、Kimi Code 2.12.0（`KIMI_CODE_HOME\bin\kimi.exe` 独立安装版；npm 版仍为 2.5.1）、Antigravity CLI 1.6.6。版本匹配也需要会话本身允许操作。不要为通过检查而降级软件。
 
 普通任务查找 PATH 上的工具或已知的本机安装目录。[Claude Code](https://code.claude.com/docs/en/setup) 支持原生安装和 npm 的 Windows 二进制入口。可选原生终端只认限定的目录，包括用户 `.local\bin` 中的 Claude、`%LOCALAPPDATA%\agy\bin` 中的 agy，以及 npm 的用户目录、Program Files 的 nodejs 目录、用户目录下的 anaconda3。自定义 Node 版本管理器或多版本并存时，识别结果可能不同。原生终端不可用时仍可使用普通任务。
 

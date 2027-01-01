@@ -46,11 +46,17 @@ fn program(name:&str)->io::Result<Program>{
         "codex"=>(prefixes.iter().find_map(|p| codex_program(p)).ok_or(io::ErrorKind::NotFound)?,vec![],"0.180.0"),
         "gemini"=>(local.join("agy/bin/agy.exe"),vec![],"1.6.6"),
         "kimi"=>{
-            let script = "node_modules/@moonshot-ai/kimi-code/dist/main.mjs";
-            let host = prefixes.iter().find(|p| p.join(script).is_file()).ok_or(io::ErrorKind::NotFound)?;
-            let node = std::iter::once(host).chain(prefixes.iter()).map(|p| p.join("node.exe"))
-                .find(|p|p.is_file()).ok_or(io::ErrorKind::NotFound)?;
-            (node,vec![host.join(script).to_string_lossy().into_owned()],"2.5.1")
+            let standalone = env::var_os("KIMI_CODE_HOME").filter(|v|!v.is_empty()).map(PathBuf::from)
+                .unwrap_or_else(|| home.join(".kimi-code")).join("bin/kimi.exe");
+            if standalone.is_file(){
+                (standalone,vec![],"2.12.0")
+            }else{
+                let script = "node_modules/@moonshot-ai/kimi-code/dist/main.mjs";
+                let host = prefixes.iter().find(|p| p.join(script).is_file()).ok_or(io::ErrorKind::NotFound)?;
+                let node = std::iter::once(host).chain(prefixes.iter()).map(|p| p.join("node.exe"))
+                    .find(|p|p.is_file()).ok_or(io::ErrorKind::NotFound)?;
+                (node,vec![host.join(script).to_string_lossy().into_owned()],"2.5.1")
+            }
         },
         _=>return Err(io::ErrorKind::InvalidInput.into())
     };
@@ -75,7 +81,7 @@ fn version(app:&Program)->String{
             let raw=match app.path.file_stem().and_then(|v|v.to_str()){
                 Some("claude")=>s.strip_suffix(" (Claude Code)"),
                 Some("codex")=>s.strip_prefix("codex-cli "),
-                Some("node"|"agy")=>Some(s),
+                Some("node"|"agy"|"kimi")=>Some(s),
                 _=>None,
             };
             return raw.filter(|v|v.len()<=40 && v.split('.').count()==3 &&

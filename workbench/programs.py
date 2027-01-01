@@ -22,6 +22,14 @@ def _on_path(name: str) -> Path | None:
     return None
 
 
+def kimi_home() -> Path:
+    return Path(os.environ.get("KIMI_CODE_HOME") or Path.home() / ".kimi-code").expanduser()
+
+
+def kimi_standalone() -> Path:
+    return kimi_home() / "bin" / "kimi.exe"
+
+
 def program(agent: str) -> list[str]:
     if agent == "gemini":
         local = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local")
@@ -35,6 +43,8 @@ def program(agent: str) -> list[str]:
     exe = _on_path(agent + ".exe")
     if agent == "claude" and (exe or native.is_file()):
         return [str(exe or native)]
+    if agent == "kimi" and kimi_standalone().is_file():
+        return [str(kimi_standalone())]
     shim = _on_path(agent + ".cmd")
     if shim:
         if agent == "claude":

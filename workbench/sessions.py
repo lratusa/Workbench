@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import threading
@@ -177,9 +178,16 @@ def _same(a: str, b: str) -> bool:
     return PureWindowsPath(a or "?") == PureWindowsPath(b or "??")
 
 
+def kimi_sessions_path(home: Path | None = None) -> Path:
+    """Kimi Code's data root follows KIMI_CODE_HOME; an explicit home stays a sandbox with ~/.kimi-code."""
+    override = os.environ.get("KIMI_CODE_HOME") if home is None else None
+    return (Path(override).expanduser() if override else (home or Path.home()) / ".kimi-code") / "sessions"
+
+
 class Sessions:
     def __init__(self, home: Path | None = None, claude=ask_claude_sessions, procs=find_procs, now=time.time, loaded=None):
         self._home = home or Path.home()
+        self._kimi_sessions = kimi_sessions_path(home)
         self._loaded = loaded or (codex_live.loaded if home is None else lambda: [])
         self._claude_json = claude
         self._procs = procs
@@ -433,7 +441,7 @@ class Sessions:
         if not procs:
             return []
         states = []
-        for path in (self._home / ".kimi-code/sessions").glob("*/session_*/state.json"):
+        for path in self._kimi_sessions.glob("*/session_*/state.json"):
             try:
                 mtime = max(path.stat().st_mtime, (path.parent / "agents/main/wire.jsonl").stat().st_mtime)
                 states.append((mtime, path))

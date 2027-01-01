@@ -102,3 +102,25 @@ def test_native_programs_work_with_roaming_npm_and_program_files(tmp_path):
     assert providers["kimi"] == node / "node.exe" and script == kimi
     assert providers["codex"] == codex and codex in allowed
     assert tmp_path / "codex.exe" not in allowed
+
+
+def test_kimi_standalone_cli_follows_kimi_code_home(tmp_path, monkeypatch):
+    import native_bridge
+    from workbench import programs
+    exe = tmp_path / "kc" / "bin" / "kimi.exe"
+    exe.parent.mkdir(parents=True)
+    exe.touch()
+    monkeypatch.setenv("KIMI_CODE_HOME", str(tmp_path / "kc"))
+    assert native_bridge.kimi_standalone(tmp_path) == exe
+    assert programs.kimi_standalone() == exe
+    assert programs.program("kimi") == [str(exe)]
+    monkeypatch.setattr(native_bridge, "KIMI_EXE", exe)
+    assert native_bridge._allowed_executable("kimi", exe)
+    assert not native_bridge._allowed_executable("kimi", tmp_path / "other" / "kimi.exe")
+
+
+def test_kimi_standalone_defaults_to_dot_kimi_code(tmp_path, monkeypatch):
+    import native_bridge
+    monkeypatch.delenv("KIMI_CODE_HOME", raising=False)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    assert native_bridge.kimi_standalone(tmp_path) == tmp_path / ".kimi-code" / "bin" / "kimi.exe"

@@ -47,9 +47,12 @@ def desktop_peer(row,root):
             return None
         args=proc.cmdline()[1:]
         if agent=="kimi":
-            if not args or Path(args[0])!=bridge.KIMI:
+            if Path(proc.exe())==bridge.KIMI_EXE:
+                pass
+            elif not args or Path(args[0])!=bridge.KIMI:
                 return None
-            args=args[1:]
+            else:
+                args=args[1:]
         if any(x.casefold().partition("=")[0] in EXCLUDED for x in args):
             return None
         # The registered host owns its own PTY. It must never be reached by
