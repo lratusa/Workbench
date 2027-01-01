@@ -2,9 +2,11 @@
 
 Run several coding agents on your own Windows PC and follow them by project folder, from a phone browser. The **Learn** tab lists what Claude Code and Codex said, which commands they ran and which files they changed, and explains any step you tap. When your agents review each other, you can read that exchange too. Away from the desk you can still add a requirement, answer a question or pick up a file.
 
-[Watch a 66-second recording](https://github.com/lratusa/Workbench/releases/download/v0.1.0/workbench-demo.mp4) · [Chinese README](../README.md)
+[Watch the film](https://github.com/lratusa/Workbench/releases/download/v0.1.0/workbench-film-en.mp4) · [Chinese README](../README.md)
 
-![Send a correction, check a file and jump to its source](media/workbench.png)
+[![Film cover: an agent said everything checks out, then the script crashed](media/film-en.jpg)](https://github.com/lratusa/Workbench/releases/download/v0.1.0/workbench-film-en.mp4)
+
+> Filmed on a real iPhone and in real PowerShell. Claude Code and a local model connected through Codex CLI did the work. A script did the tapping, waits were cut and some parts are sped up. The player names are made up.
 
 ## Why folders
 
@@ -13,7 +15,7 @@ Run several coding agents on your own Windows PC and follow them by project fold
 | Use agents from several vendors in one project | **PC projects** lists sessions and tasks by folder, so there is no switching between apps |
 | See how agents review each other | You and your agents set the rules. Workbench neither requires nor controls reviews. It collects the exchange under [**Reviews**](#follow-a-review) |
 | Use a local model | Point the CLI at your local server, then send it tasks as usual |
-| Know what the agent really did | The **Learn** timeline, with **Explain step** on each entry. For tasks sent from Workbench, each round's changes are measured from the files, not taken from the agent's report |
+| Know what the agent really did | The **Learn** timeline, with **Explain step** on each entry. Ask for a diagram of the code and tap a box to go deeper. For tasks sent from Workbench, each round's changes are measured from the files, not taken from the agent's report |
 
 ## Local quick start
 
@@ -33,7 +35,7 @@ Open [the local app](http://127.0.0.1:18473). Sign in with the passcode stored a
 
 On **Tasks**, select the sample project **周六羽毛球** (Saturday badminton) and **Codex**. Ask it to fix `roster.py` so repeated registrations only count once and return both CSV files. In a second browser session open **PC projects** and find the same running task. Send “Deduplicate by player ID. Keep both players named 小林.” using **Send now**. If the turn has finished, send a follow-up instead. Six rows should become five, keeping IDs `021` and `057`. Open **Learn** and ask why both players were kept. Tap a line reference to check the answer.
 
-The [recording](demo.md) shows the Chinese interface. It uses fictional test data, a real Codex task and a real Claude Code answer. It was captured with two Chromium contexts connected to one local server, including a mobile viewport. Waiting is shortened. It does not measure performance over a cellular connection. Adding a requirement, saving a file and asking in Learn were later tried on a real iPhone over Tailscale.
+An [earlier recording](demo.md) walks through this example in the Chinese interface. It uses fictional test data, a real Codex task and a real Claude Code answer. It was captured with two Chromium contexts connected to one local server, including a mobile viewport. Waiting is shortened. It does not measure performance over a cellular connection. Adding a requirement, saving a file and asking in Learn were later tried on a real iPhone over Tailscale.
 
 ## Follow a review
 

@@ -1,36 +1,34 @@
 # Workbench
 
-**几家的 AI agent，按项目文件夹看。** 谁在哪个项目里干活，说了什么，跑了哪条命令，改了哪几行，手机上都能翻，看不懂的当场问。它们互相审稿的来回也找得到。人走开了照样能插话、答题、收文件。
+**以项目文件夹为中心，统一管理多家 AI agent。** 在手机上查看 agent 的说明、执行的命令和代码改动，对不理解的步骤随时提问，并按轮次查阅可识别的 agent 评审记录。离开电脑后，仍可派发任务、追加要求、回答提问和接收文件。
 
 Run several coding agents on your own Windows PC and follow them by project folder, from your phone. See what each of them actually did, and read their reviews of each other.
 
-[看 66 秒实录](https://github.com/lratusa/Workbench/releases/download/v0.1.0/workbench-demo.mp4) · [复现视频里的小例子](docs/demo.md) · [手机连接和桌面会话](docs/setup.md) · [English](docs/en.md)
+[观看演示视频](https://github.com/lratusa/Workbench/releases/download/v0.1.0/workbench-film-zh.mp4) · [示例教程](docs/demo.md) · [手机连接与桌面会话](docs/setup.md) · [English](docs/en.md)
 
-[![在手机上给同一轮 Codex 补充要求，核对签到表，点开讲解里的代码行](docs/media/workbench.png)](https://github.com/lratusa/Workbench/releases/tag/v0.1.0)
+[![演示视频封面，展示时间线和评审记录的手机界面](docs/media/film-zh.jpg)](https://github.com/lratusa/Workbench/releases/download/v0.1.0/workbench-film-zh.mp4)
 
-![一家装一个 App，同一个项目散在几处。Workbench 按文件夹把它们放在一起](docs/media/folders.jpg)
+> 视频使用 iPhone 和 PowerShell 真实录制，任务由 Claude Code 和经 Codex CLI 接入的本地模型实际执行。点击操作由脚本完成，部分等待过程经过剪辑或加速，名单为虚构。
 
-## 和一家一个 App 有什么不同
+## 主要特点
 
-| 你想做的 | 在 Workbench 里 |
+![左侧为示意图，多家 App 各自管理同一项目。右侧为 Workbench 按项目文件夹集中呈现的手机界面](docs/media/folders.jpg)
+
+| 需求 | Workbench 的做法 |
 | --- | --- |
-| 一个项目里用好几家的 agent | 「PC 项目」按文件夹列出会话和任务，不用在几个 App 之间切 |
-| 看几家 agent 怎么互相审 | 规矩由你和 agent 定，Workbench 不要求也不控制，只把来回收进[「互审」](#看它们怎么互审) |
-| 用自己机器上的本地模型 | 命令行工具接好本地服务就能派活 |
-| 知道 AI 到底干了什么 | 「学习」的时间线逐条列出 Claude Code 和 Codex 说的话、跑的命令、改的文件，每步都能点「讲讲这一步」。从 Workbench 派的活，每一轮改了哪几行由程序对比文件得出，不靠 AI 自己汇报 |
-| 真正学会 | 「猜下一步」「考考我」「我来讲一遍」，对着你自己项目的代码 |
+| 在同一项目中使用多家 agent | 「PC 项目」按文件夹列出会话和任务，无需在多个 App 之间切换 |
+| 查看 agent 之间的评审 | 评审规则由你和 agent 制定，Workbench 不要求也不控制，仅在[「互审」](#查看评审记录)中集中呈现评审记录 |
+| 使用自有设备上的本地模型 | 在命令行工具中接入本地服务后，即可照常派发任务 |
+| 了解 agent 的实际操作 | 「学习」的时间线逐条列出 Claude Code 和 Codex 的说明、执行的命令和修改的文件，每一步都可以点击「讲讲这一步」查看讲解。通过 Workbench 派发的任务，每一轮的代码改动由程序对比文件得出，不依赖 agent 的自述 |
+| 理解并掌握代码 | 可就项目代码提问，或生成流程图并点击节点继续提问。也可使用「猜下一步」「考考我」「我来讲一遍」进行练习 |
 
-## 两个小林
+支持 **Codex、Claude Code、Kimi Code、Antigravity CLI（agy）**。可用操作取决于工具版本、任务的启动方式和当前状态，已打开的终端可能仅支持查看。原生终端为可选组件，参见[功能差异与适配版本](docs/setup.md#已有的电脑会话)。
 
-报名表有三条“小林”，编号是 `021`、`057`、`021`。先让 Codex 改脚本，等它跑起来再告诉它按编号去重。最后打开手机上收到的表看一眼，两个小林还在吗？[查看原表](examples/周六羽毛球/报名表.csv)
+## 快速开始
 
-> 视频用同一台电脑上的桌面和手机浏览器视口录制。实际调用 Codex 和 Claude Code，剪短了等待，没有用实体手机。之后另在一台 iPhone 上通过 Tailscale 走过派活后补要求、取回文件和「学习」提问。
+环境要求为 **Windows 11 x64**、Git 和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。运行示例任务需要在本机安装并登录 Codex CLI。「学习」功能使用 Claude Code，调用模型会消耗你自己的额度。
 
-## 在电脑上试一次
-
-准备一台 **Windows 11 x64** 电脑、Git 和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。要跑上面的任务，先在本机装好并登录 Codex CLI。「学习」单独用 Claude Code，使用模型会消耗自己的额度。
-
-在 PowerShell 里运行。第一次默认只看仓库里的 `examples`，请用干净的克隆体验，任务会修改示例文件。
+在 PowerShell 中执行以下命令。首次运行默认只读取仓库中的 `examples` 目录。示例任务会修改其中的文件，建议使用全新克隆的仓库。
 
 ```powershell
 git clone https://github.com/lratusa/Workbench.git
@@ -40,17 +38,28 @@ uv run --locked python -m workbench setup --desktop
 uv run --locked python -m workbench run
 ```
 
-打开 [127.0.0.1:18473](http://127.0.0.1:18473)。界面默认英文，在登录页或「Settings」点「中文」即可切换。用 `setup` 提示的私有文件里的口令登录。选「周六羽毛球」和 Codex，发送[第一条要求](docs/demo.md)。只在本机试用无需配置网络。
+启动后访问 [127.0.0.1:18473](http://127.0.0.1:18473)，登录口令保存在 `setup` 提示的私有文件中。界面默认为英文，可在登录页或「Settings」中切换为中文。仅在本机使用时，无需配置网络。
 
-`--desktop` 让工作台读取这台电脑上的 agent 会话记录，只显示属于所选项目目录的那些，登录过的手机都能看到。默认目录里只有样例。不想开，安装时就去掉它。已经开了，先停掉工作台，运行 `uv run --locked python -m workbench setup --no-desktop` 再启动，已写入本地历史的内容会保留。关着也能派活，只是「学习」的时间线里看不到 agent 说的话和跑的命令。时间线能细看 Claude Code 和 Codex，别的工具只显示改了哪些文件。
+**示例任务**　示例项目「周六羽毛球」的[报名表](examples/周六羽毛球/报名表.csv)中有三条“小林”，编号分别为 `021`、`057`、`021`。选择该项目和 Codex，发送[教程中的第一条要求](docs/demo.md)，任务运行期间，使用「立即插话」补充[第二条要求](docs/demo.md)，按编号去重。如果本轮已结束，则作为后续要求发送。完成后查看返回的签到表，确认 `021` 和 `057` 两位小林均已保留。
 
-**想用手机？** 电脑保持开机。用自己的 Tailscale 私网和 Serve，按[连接步骤](docs/setup.md#手机连接)启用。默认只监听本机，切勿公开端口。要接入自己的项目，请先看[如何选目录](docs/setup.md#自己的项目)。
+**关于 `--desktop`**　该参数允许 Workbench 读取本机的 agent 会话记录，仅显示所选项目目录内的会话，所有已登录的手机均可查看。默认目录中只有示例项目。
 
-## 看它们怎么互审
+- 如不需要，安装时省略该参数即可。如已启用，请先停止 Workbench，运行 `uv run --locked python -m workbench setup --no-desktop` 后重新启动。已写入本地历史的内容会保留。
+- 关闭后仍可派发任务，但「学习」的时间线不再显示 agent 的说明和执行的命令。
+- 时间线支持逐步查看 Claude Code 和 Codex，其他工具仅显示文件改动。
 
-谁审谁，审几轮，怎样算通过，由你和 agent 自己定，比如写在 `AGENTS.md` 或技能文件里。Workbench 不要求互审，也不控制它，只负责让你找得到过程。打开「PC 项目 → 互审」，认得出的往来按轮列在那里。它认得下面这个技能派出去的活，开着 `--desktop` 时也认得 Codex 会话按 `.cache/codex_review_日期` 约定留下的往来文件。其他审法可能列不出来。
+**通过手机访问**　电脑需保持开机。请使用自己的 Tailscale 私有网络和 Serve，按照[连接步骤](docs/setup.md#手机连接)启用。服务默认仅监听本机，请勿将端口暴露到公网。接入自己的项目前，请先阅读[目录选择说明](docs/setup.md#自己的项目)。
 
-还没有自己的规矩，可以先用仓库里带的这个技能，它教 Claude Code 怎么派活、怎么审。在仓库目录里运行，电脑上要有 `python` 命令（3.9 以上）。
+## 查看评审记录
+
+评审由谁负责、进行几轮、以什么标准通过，均由你和 agent 约定，例如写入 `AGENTS.md` 或技能文件。Workbench 不要求评审，也不控制评审，只负责呈现过程。打开「PC 项目 → 互审」，可以按轮次查看已识别的评审记录。
+
+目前可识别两种形式，其他形式可能无法显示。
+
+- 通过下述技能派发的任务。
+- 启用 `--desktop` 后，Codex 会话按 `.cache/codex_review_日期` 约定保存的往来文件。
+
+尚未建立评审规则时，可以使用仓库附带的技能，用于指导 Claude Code 派发任务并评审结果。在仓库目录中执行以下命令，电脑上需要有 `python` 命令（3.9 或更高版本）。
 
 ```powershell
 $to = Join-Path $HOME ".claude\skills"
@@ -58,26 +67,24 @@ New-Item -ItemType Directory -Force -Path $to | Out-Null
 Copy-Item -Recurse -Force skills\directing-codex $to
 ```
 
-保持 Workbench 运行，在你的项目文件夹里打开 Claude Code，直接说：
+保持 Workbench 运行，在你的项目文件夹中打开 Claude Code，并发送以下要求。
 
-> 让 codex 写一个 tally.py，统计投票.csv 里每本书几票。你来审，自己跑过再通过，不对就打回去。
+> 让 codex 编写 tally.py，统计投票.csv 中每本书的票数。由你评审，实际运行确认无误后再通过，有问题则退回修改。
 
-它写好要求派出去，等对方交活，读改动、自己跑，再决定打回还是通过。你在手机上能看，也能插话，意见不一致时以你的为准。干活的一方还可以换成 Kimi、Gemini（通过 Antigravity CLI）或另一个 Claude。自定义过 `WORKBENCH_DATA` 的，打开 Claude Code 前先设成同一个值。
+Claude Code 会写明要求并派发任务，在对方提交后检查改动、实际运行，再决定退回或通过。你可以在手机上查看全过程并随时补充意见，意见不一致时以你的意见为准。执行任务的 agent 也可以换成 Kimi、Gemini（通过 Antigravity CLI）或另一个 Claude。如已自定义 `WORKBENCH_DATA`，请在打开 Claude Code 之前设置相同的值。
 
-**本地模型**　在 Codex CLI 的 `config.toml` 里配好本地服务和默认模型，Workbench 派活时会沿用。网页上暂时不能临时换模型。本地模型更容易漏事，最好让另一个 agent 看一遍。
+**本地模型**　在 Codex CLI 的 `config.toml` 中配置本地服务和默认模型，Workbench 派发任务时会沿用该配置，网页端暂不支持临时切换模型。本地模型更容易遗漏要求，建议由另一个 agent 评审。
 
-## 什么时候用
+## 常见场景
 
-| 碰到的事 | 在手机上做什么 |
+| 场景 | 手机端操作 |
 | --- | --- |
-| 走开后才想起一个条件 | 「立即插话」给支持的当前轮次。「排队」留给下一轮 |
-| 跑了很久没动静 | 看待答提醒、连接往返时间、上下行流量、CPU、内存和可用的 GPU 指标 |
-| 想把问题说清楚 | 给原任务发截图或文件，预览并保存返回的表格、图片等 |
-| 发现方向错了 | 「停止本轮」。需要结束整个可控会话时，核对目标再确认「关闭 CLI」 |
-| 想弄懂这次改动 | 「学习」里针对项目提问，点行号看源码，也可生成学习地图 |
-| 一家干到一半失败了 | 点「再试一次」时换另一家，前面做到哪里会一并告诉它 |
-
-支持 **Codex、Claude Code、Kimi Code、Antigravity CLI（agy）**。操作取决于版本、任务的启动方式和当前状态。已有终端可能只能查看。原生终端是可选组件，[查看区别和版本](docs/setup.md#已有的电脑会话)。
+| 任务开始后需要补充条件 | 当前轮次支持插话时，使用「立即插话」。「排队」会在下一轮处理 |
+| 任务长时间没有响应 | 查看待回答的提问，以及连接往返时间、网络流量、CPU、内存和可用的 GPU 指标 |
+| 需要收发截图或文件 | 在原任务中发送附件。返回的表格、图片等文件可以预览和保存 |
+| 执行方向有误 | 使用「停止本轮」。如需结束整个可控会话，请核对目标后确认「关闭 CLI」 |
+| 需要理解代码改动 | 在「学习」中针对项目提问，点击行号查看源代码，也可以生成学习地图，查看核心概念、学习路径和建议阅读的文件 |
+| 某个 agent 中途失败 | 点击「再试一次」时选择另一个 agent，此前的要求和进展会一并提供 |
 
 ## 开发与反馈
 
@@ -85,6 +92,8 @@ Copy-Item -Recurse -Force skills\directing-codex $to
 uv run --locked python -m pytest -q
 ```
 
-`workbench/` 是任务和手机网页，`teach_me/` 是学习模块，`terminal/` 是可选的 Windows 终端适配器。发现问题请附工具版本、启动方式和脱敏后的复现步骤。请勿上传口令、私人会话或整个数据目录。
+`workbench/` 包含任务管理和手机网页，`teach_me/` 为学习模块，`terminal/` 为可选的 Windows 终端适配器。反馈问题时，请附上工具版本、启动方式和脱敏后的复现步骤，请勿上传口令、私人会话或整个数据目录。
 
-单人自用。获得控制权的设备可以借助电脑上的工具改文件、执行命令。先读[安全说明](SECURITY.md)。作者李锐（Raymond R. Li），代码采用 [MIT](LICENSE)，打包的第三方资源沿用[各自的许可](THIRD_PARTY_NOTICES.md)。
+Workbench 面向单一用户。获得控制权的设备可以通过电脑上的工具修改文件和执行命令，使用前请阅读[安全说明](SECURITY.md)。
+
+作者李锐（Raymond R. Li）。代码采用 [MIT 许可证](LICENSE)，打包的第三方资源适用[各自的许可证](THIRD_PARTY_NOTICES.md)。

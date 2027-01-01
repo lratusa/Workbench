@@ -1,6 +1,6 @@
 # 两个小林，一次插话
 
-[查看实录和下载视频](https://github.com/lratusa/Workbench/releases/tag/v0.1.0) · [先启动 Workbench](../README.md#在电脑上试一次)
+[查看实录和下载视频](https://github.com/lratusa/Workbench/releases/tag/v0.1.0) · [先启动 Workbench](../README.md#快速开始)
 
 这个[小项目](../examples/周六羽毛球)只有一份虚构的报名表和一个 Python 脚本。初始脚本会把 6 行全抄进签到表。只在样例或自己的副本里试。
 
