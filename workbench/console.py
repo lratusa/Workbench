@@ -127,10 +127,10 @@ def read_input(inbox, stream=None):
         for line in stream or sys.stdin:
             line = line.rstrip("\r\n")
             if block is not None:
-                if line == ":send":
+                if line.rstrip() == ":send":
                     inbox.put(Pasted("\n".join(block)))
                     block = None
-                elif line == ":cancel":
+                elif line.rstrip() == ":cancel":
                     block = None
                 else:
                     block.append(line)

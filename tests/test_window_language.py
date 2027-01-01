@@ -62,7 +62,7 @@ def test_pasted_text_is_a_message_even_when_it_looks_like_a_command(tmp_path, mo
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(console, "request", request)
     monkeypatch.setattr(console.sys, "stdin", io.StringIO(
-        ":paste \n:lang zh\nsecond line\n:send\n:paste\n\n\n:send\n"
+        ":paste \n:lang zh\nsecond line\n:send \n:paste\n\n\n:send\n:paste\ndropped\n:cancel \n"
         ":paste\n:lang zh\n:send\n:paste\n:exit\n:send\n:paste\n:forget\n:send\nafter\n:exit\n"))
     console.run("123456789abc", 1234, "test")
     assert sent == [":lang zh\nsecond line", ":lang zh", ":exit", ":forget", "after"]
