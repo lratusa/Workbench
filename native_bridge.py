@@ -16,6 +16,7 @@ if os.name=="nt":
 ID = re.compile(r"[0-9a-f]{32}")
 VER = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 from workbench.config import DATA
+from workbench import programs
 HOST = DATA / "terminal" / "Workbench-Terminal.exe"
 
 def installed_programs(home, local, prefixes):
@@ -56,11 +57,18 @@ PROVIDERS, KIMI, _CODEX_PATHS = installed_programs(
 KIMI_EXE = kimi_standalone(_home)
 
 
+def kimi_standalone_ok():
+    """Same choice as programs.program("kimi"): the standalone CLI only when its version matches."""
+    return KIMI_EXE.is_file() and programs.kimi_version(KIMI_EXE) == programs.KIMI_SUPPORTED
+
+
 def _allowed_executable(agent, path):
     if agent == "codex":
         return path == PROVIDERS[agent] or path in _CODEX_PATHS
     if agent == "kimi":
-        return path == PROVIDERS["kimi"] or path == KIMI_EXE
+        if kimi_standalone_ok():
+            return path == KIMI_EXE
+        return path == PROVIDERS["kimi"]
     return path == PROVIDERS[agent]
 
 
@@ -236,7 +244,7 @@ class Registry:
                 return []
             return [agent for agent,program in PROVIDERS.items()
                     if ((any(p.is_file() for p in _CODEX_PATHS) if agent=="codex" else
-                         (KIMI_EXE.is_file() or (program.is_file() and KIMI.is_file())) if agent=="kimi" else
+                         (kimi_standalone_ok() or (program.is_file() and KIMI.is_file())) if agent=="kimi" else
                          program.is_file()))]
         except OSError:
             return []

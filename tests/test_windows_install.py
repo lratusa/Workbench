@@ -113,10 +113,39 @@ def test_kimi_standalone_cli_follows_kimi_code_home(tmp_path, monkeypatch):
     monkeypatch.setenv("KIMI_CODE_HOME", str(tmp_path / "kc"))
     assert native_bridge.kimi_standalone(tmp_path) == exe
     assert programs.kimi_standalone() == exe
+    monkeypatch.setattr(programs, "kimi_version", lambda path: "2.12.0")
     assert programs.program("kimi") == [str(exe)]
     monkeypatch.setattr(native_bridge, "KIMI_EXE", exe)
     assert native_bridge._allowed_executable("kimi", exe)
     assert not native_bridge._allowed_executable("kimi", tmp_path / "other" / "kimi.exe")
+
+
+def test_kimi_old_standalone_falls_back_to_npm_pair(tmp_path, monkeypatch):
+    import native_bridge
+    from workbench import programs
+    exe = tmp_path / "kc" / "bin" / "kimi.exe"
+    exe.parent.mkdir(parents=True)
+    exe.touch()
+    npm = tmp_path / "npm"
+    shim = npm / "kimi.cmd"
+    script = npm / "node_modules/@moonshot-ai/kimi-code/dist/main.mjs"
+    node = npm / "node.exe"
+    script.parent.mkdir(parents=True)
+    for item in (shim, script, node):
+        item.touch()
+    monkeypatch.setenv("KIMI_CODE_HOME", str(tmp_path / "kc"))
+    monkeypatch.setenv("PATH", os.pathsep.join(map(str, [npm, tmp_path])))
+    monkeypatch.setattr(programs, "kimi_version", lambda path: "0.42.0")
+    monkeypatch.setattr(native_bridge, "KIMI_EXE", exe)
+    monkeypatch.setattr(native_bridge, "PROVIDERS", dict(native_bridge.PROVIDERS, kimi=node))
+    monkeypatch.setattr(native_bridge, "KIMI", script)
+    assert programs.program("kimi") == [str(node), str(script)]
+    assert native_bridge._allowed_executable("kimi", node)
+    assert not native_bridge._allowed_executable("kimi", exe)
+    monkeypatch.setattr(programs, "kimi_version", lambda path: "2.12.0")
+    assert programs.program("kimi") == [str(exe)]
+    assert native_bridge._allowed_executable("kimi", exe)
+    assert not native_bridge._allowed_executable("kimi", node)
 
 
 def test_kimi_standalone_defaults_to_dot_kimi_code(tmp_path, monkeypatch):

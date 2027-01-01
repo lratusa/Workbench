@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 from pathlib import Path
 
 SCRIPTS = {
@@ -9,6 +10,8 @@ SCRIPTS = {
     "codex": "@openai/codex/bin/codex.js",
     "kimi": "@moonshot-ai/kimi-code/dist/main.mjs",
 }
+KIMI_SUPPORTED = "2.12.0"
+_kimi_versions: dict[tuple[str, int, int], str] = {}
 
 
 def _on_path(name: str) -> Path | None:
@@ -30,6 +33,31 @@ def kimi_standalone() -> Path:
     return kimi_home() / "bin" / "kimi.exe"
 
 
+def kimi_version(exe: Path) -> str:
+    """Version reported by a Kimi Code CLI (cached per file identity)."""
+    try:
+        info = exe.stat()
+    except OSError:
+        return ""
+    key = (str(exe), info.st_mtime_ns, info.st_size)
+    if key not in _kimi_versions:
+        try:
+            done = subprocess.run([str(exe), "--version"], capture_output=True, timeout=10,
+                                  stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            seen = done.stdout.decode("utf-8", "replace").strip() if done.returncode == 0 else ""
+        except (OSError, subprocess.SubprocessError):
+            seen = ""
+        _kimi_versions.clear()
+        _kimi_versions[key] = seen
+    return _kimi_versions[key]
+
+
+def kimi_standalone_supported() -> bool:
+    """The standalone CLI replaces the npm pair only when its version is the one the adapter supports."""
+    exe = kimi_standalone()
+    return exe.is_file() and kimi_version(exe) == KIMI_SUPPORTED
+
+
 def program(agent: str) -> list[str]:
     if agent == "gemini":
         local = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local")
@@ -43,7 +71,7 @@ def program(agent: str) -> list[str]:
     exe = _on_path(agent + ".exe")
     if agent == "claude" and (exe or native.is_file()):
         return [str(exe or native)]
-    if agent == "kimi" and kimi_standalone().is_file():
+    if agent == "kimi" and kimi_standalone_supported():
         return [str(kimi_standalone())]
     shim = _on_path(agent + ".cmd")
     if shim:
