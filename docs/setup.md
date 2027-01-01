@@ -74,6 +74,18 @@ Copy-Item -LiteralPath "terminal\target\release\workbench-terminal.exe" -Destina
 
 普通任务查找 PATH 上的工具或已知的本机安装目录。[Claude Code](https://code.claude.com/docs/en/setup) 支持原生安装和 npm 的 Windows 二进制入口。可选原生终端只认限定的目录，包括用户 `.local\bin` 中的 Claude、`%LOCALAPPDATA%\agy\bin` 中的 agy，以及 npm 的用户目录、Program Files 的 nodejs 目录、用户目录下的 anaconda3。自定义 Node 版本管理器或多版本并存时，识别结果可能不同。原生终端不可用时仍可使用普通任务。
 
+### 可选的桌面控制台（Windows）
+
+不想每次在 PowerShell 里启停时，可以双击仓库根目录的 `workbench-control.vbs`（不弹黑框）打开一个小面板；想在桌面放快捷方式，在仓库根目录运行一次下面的命令：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\workbench-control.ps1 -Shortcut
+```
+
+面板显示服务状态（运行中 PID / 未运行），提供「启动」「停止」「打开界面」；「设置」区可改桌面发现（`scan_desktop`）、最大并行任务数（`max_parallel`，1–8）和单任务超时（`job_timeout`，0.5–24 小时），「保存设置」经确认后重启服务生效；「当前配置」只读显示项目根目录、端口和口令文件位置；「登录口令」可显示/复制口令，或重置口令（旧登录全部失效，需用新口令重新登录）。面板和 `setup` 用同一个数据目录：设置了 `WORKBENCH_DATA` 就用它，否则用 `%LOCALAPPDATA%\Workbench`；端口取自 `config.json`。界面文字随系统语言（中文/英文），可用 `-Lang zh` 或 `-Lang en` 指定。
+
+脚本也支持命令行：`-Status`（打印状态）、`-Start`、`-Stop`、`-Apply "1,3,3"`（依次为桌面发现 0/1、最大并行任务数、超时小时）。用面板「启动」拉起的是隐藏的后台进程，关闭面板窗口不会停止服务，请用「停止」按钮。
+
 ## 常见问题
 
 - **端口被占用**　先确认原实例是否还在运行。新配置可用 `setup --port 18474`，浏览器和 Serve 上游也要改用对应端口。「学习」与主界面共用端口，无需再启动第二个服务。
