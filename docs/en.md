@@ -2,7 +2,7 @@
 
 **Step away. The work keeps going.** Run several coding agents on your own Windows PC and follow them by project folder, from a phone browser. Send a task, add a requirement, answer a question or get a file from your PC. The **Learn** tab lists what Claude Code and Codex said, which commands they ran and which files they changed, and explains any step you tap.
 
-[Watch the film](https://github.com/lratusa/Workbench/releases/download/v0.1.0/workbench-film-en.mp4) · [Chinese README](../README.md)
+[Watch the film](https://github.com/lratusa/Workbench/releases/download/v0.1.0/workbench-film-en.mp4) · [Chinese README](../README.md#中文)
 
 [![Film cover: a notification on the phone, over the proposal the agent found on the PC](media/film-en.jpg)](https://github.com/lratusa/Workbench/releases/download/v0.1.0/workbench-film-en.mp4)
 
@@ -40,7 +40,7 @@ The [walkthrough](demo.md), in Chinese, covers this example and links to an earl
 
 ## Follow a review
 
-Who reviews whom, for how many rounds and what counts as done is up to you and your agents, for example in `AGENTS.md` or a skill. Workbench does not require reviews and does not control them. It helps you find them. **PC projects → Reviews** lists the exchanges it recognises, round by round. It knows work handed over with the skill below and, with `--desktop` on, the exchange files a Codex session leaves under `.cache/codex_review_<date>`. Other arrangements may not be listed.
+Who reviews whom, for how many rounds and what counts as done is up to you and your agents, for example in `AGENTS.md` or a skill. Workbench does not require reviews and does not control them. It helps you find them. **PC projects → Reviews** lists the exchanges it recognizes, round by round. It knows work handed over with the skill below and, with `--desktop` on, the exchange files a Codex session leaves under `.cache/codex_review_<date>`. Other arrangements may not be listed.
 
 If you have no rules yet, start with the skill in this repository. It teaches Claude Code to hand over work and review it. Run this in the repository folder. You need a `python` command, 3.9 or later.
 
