@@ -193,7 +193,7 @@ function Stop-Workbench {
 }
 
 function Read-Config {
-    try { return (Get-Content -LiteralPath $ConfigFile -Raw -Encoding UTF8 | ConvertFrom-Json) } catch { return $null }
+    try { return (Get-Content -LiteralPath $ConfigFile -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json) } catch { return $null }
 }
 
 function Save-ConfigSettings([bool]$desktop, [int]$maxParallel, [double]$timeoutSeconds) {
@@ -549,7 +549,7 @@ $script:defaultFooter = $T.footer
 $script:lblFooter = New-Label2 -Text $script:defaultFooter -Font $script:fBody -Color ([WbTheme]::TextSecondary) -X 22 -Y 602 -Parent $script:form
 
 $script:passShown = $false
-try { $script:txtPass.Text = (Get-Content -LiteralPath $PassFile -Raw -Encoding UTF8).Trim() } catch { }
+try { $script:txtPass.Text = (Get-Content -LiteralPath $PassFile -Raw -Encoding UTF8 -ErrorAction Stop).Trim() } catch { }
 
 $script:footerTimer = New-Object System.Windows.Forms.Timer
 $script:footerTimer.Interval = 2600
@@ -658,7 +658,7 @@ $script:btnShow.Add_Click({
     try {
         if (-not $script:passShown) {
             if (-not $script:txtPass.Text) {
-                $script:txtPass.Text = (Get-Content -LiteralPath $PassFile -Raw -Encoding UTF8).Trim()
+                $script:txtPass.Text = (Get-Content -LiteralPath $PassFile -Raw -Encoding UTF8 -ErrorAction Stop).Trim()
             }
             $script:txtPass.UseSystemPasswordChar = $false
             $script:btnShow.Text = $T.btn_hide
@@ -675,7 +675,7 @@ $script:btnShow.Add_Click({
 
 $script:btnCopy.Add_Click({
     try {
-        $code = (Get-Content -LiteralPath $PassFile -Raw -Encoding UTF8).Trim()
+        $code = (Get-Content -LiteralPath $PassFile -Raw -Encoding UTF8 -ErrorAction Stop).Trim()
         [System.Windows.Forms.Clipboard]::SetText($code)
         Show-Feedback $T.feedback_copied
     } catch {
@@ -700,7 +700,7 @@ $script:btnReset.Add_Click({
         $script:lblState.ForeColor = [WbTheme]::TextSecondary
         [System.Windows.Forms.Application]::DoEvents()
         if ($wasRunning) { [void](Start-Workbench) }
-        $script:txtPass.Text = (Get-Content -LiteralPath $PassFile -Raw -Encoding UTF8).Trim()
+        $script:txtPass.Text = (Get-Content -LiteralPath $PassFile -Raw -Encoding UTF8 -ErrorAction Stop).Trim()
         $script:txtPass.UseSystemPasswordChar = $false
         $script:btnShow.Text = $T.btn_hide
         $script:passShown = $true
