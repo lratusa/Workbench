@@ -28,6 +28,32 @@ fn codex_root(app: &Program) -> Option<PathBuf> {
     roots(&home).into_iter().find(|p|codex_program(p).as_ref()==Some(&app.path))
         .map(|p| p.join("node_modules/@openai/codex"))
 }
+const KIMI_STANDALONE:&str="2.12.0";
+fn kimi_npm(prefixes: &[PathBuf]) -> Option<(PathBuf, Vec<String>)> {
+    let script = "node_modules/@moonshot-ai/kimi-code/dist/main.mjs";
+    let host = prefixes.iter().find(|p| p.join(script).is_file())?;
+    let node = std::iter::once(host).chain(prefixes.iter()).map(|p| p.join("node.exe"))
+        .find(|p| p.is_file())?;
+    Some((node, vec![host.join(script).to_string_lossy().into_owned()]))
+}
+fn kimi_standalone_candidate(home: &std::path::Path, configured: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+    match configured.filter(|value| !value.is_empty()) {
+        Some(raw) => {
+            let root = PathBuf::from(raw);
+            root.is_absolute().then(|| root.join("bin/kimi.exe"))
+        }
+        None => Some(home.join(".kimi-code").join("bin/kimi.exe")),
+    }
+}
+fn pick_kimi(standalone: Option<(PathBuf, String)>, npm: Option<(PathBuf, Vec<String>)>)
+    -> Option<(PathBuf, Vec<String>, &'static str)> {
+    if let Some((path, seen)) = standalone {
+        if seen == KIMI_STANDALONE { return Some((path, vec![], KIMI_STANDALONE)); }
+        if let Some((node, args)) = npm { return Some((node, args, "2.5.1")); }
+        return Some((path, vec![], KIMI_STANDALONE));
+    }
+    npm.map(|(node, args)| (node, args, "2.5.1"))
+}
 fn program(name:&str)->io::Result<Program>{
     #[cfg(debug_assertions)]
     if env::var_os("WB_FIXTURE_TUI").is_some(){
@@ -46,11 +72,12 @@ fn program(name:&str)->io::Result<Program>{
         "codex"=>(prefixes.iter().find_map(|p| codex_program(p)).ok_or(io::ErrorKind::NotFound)?,vec![],"0.180.0"),
         "gemini"=>(local.join("agy/bin/agy.exe"),vec![],"1.6.6"),
         "kimi"=>{
-            let script = "node_modules/@moonshot-ai/kimi-code/dist/main.mjs";
-            let host = prefixes.iter().find(|p| p.join(script).is_file()).ok_or(io::ErrorKind::NotFound)?;
-            let node = std::iter::once(host).chain(prefixes.iter()).map(|p| p.join("node.exe"))
-                .find(|p|p.is_file()).ok_or(io::ErrorKind::NotFound)?;
-            (node,vec![host.join(script).to_string_lossy().into_owned()],"2.5.1")
+            let standalone = kimi_standalone_candidate(&home, env::var_os("KIMI_CODE_HOME").as_deref());
+            let found = standalone.filter(|path| path.is_file()).map(|path| {
+                let probe = Program{path:path.clone(), args:vec![], supported:KIMI_STANDALONE};
+                (path, version(&probe))
+            });
+            pick_kimi(found, kimi_npm(&prefixes)).ok_or(io::ErrorKind::NotFound)?
         },
         _=>return Err(io::ErrorKind::InvalidInput.into())
     };
@@ -75,7 +102,7 @@ fn version(app:&Program)->String{
             let raw=match app.path.file_stem().and_then(|v|v.to_str()){
                 Some("claude")=>s.strip_suffix(" (Claude Code)"),
                 Some("codex")=>s.strip_prefix("codex-cli "),
-                Some("node"|"agy")=>Some(s),
+                Some("node"|"agy"|"kimi")=>Some(s),
                 _=>None,
             };
             return raw.filter(|v|v.len()<=40 && v.split('.').count()==3 &&
@@ -277,4 +304,32 @@ fn run()->io::Result<()>{
 }
 fn main(){
     if let Err(e)=run(){eprintln!("Workbench: {e}");std::process::exit(70);}
+}
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]
+    fn kimi_takes_the_standalone_cli_only_when_its_version_matches(){
+        let npm=Some((PathBuf::from("node.exe"),vec!["main.mjs".into()]));
+        let (path,args,supported)=pick_kimi(Some((PathBuf::from("kimi.exe"),"2.12.0".into())),npm.clone()).unwrap();
+        assert_eq!(path,PathBuf::from("kimi.exe"));assert!(args.is_empty());assert_eq!(supported,"2.12.0");
+        let (path,args,supported)=pick_kimi(Some((PathBuf::from("kimi.exe"),"0.42.0".into())),npm).unwrap();
+        assert_eq!(path,PathBuf::from("node.exe"));assert_eq!(args,vec!["main.mjs".to_string()]);assert_eq!(supported,"2.5.1");
+        let (path,_,supported)=pick_kimi(Some((PathBuf::from("kimi.exe"),"0.42.0".into())),None).unwrap();
+        assert_eq!((path.as_path(),supported),(std::path::Path::new("kimi.exe"),"2.12.0"));
+        let (path,_,supported)=pick_kimi(None,Some((PathBuf::from("node.exe"),vec!["main.mjs".into()]))).unwrap();
+        assert_eq!((path.as_path(),supported),(std::path::Path::new("node.exe"),"2.5.1"));
+        assert!(pick_kimi(None,None).is_none());
+    }
+    #[test]
+    fn kimi_standalone_ignores_a_relative_kimi_code_home(){
+        use std::ffi::OsStr;
+        let home=std::path::Path::new(r"C:\Users\a");
+        let default=Some(home.join(".kimi-code").join("bin/kimi.exe"));
+        assert_eq!(kimi_standalone_candidate(home,None),default);
+        assert_eq!(kimi_standalone_candidate(home,Some(OsStr::new(""))),default);
+        assert_eq!(kimi_standalone_candidate(home,Some(OsStr::new("relative"))),None);
+        assert_eq!(kimi_standalone_candidate(home,Some(OsStr::new(r"D:\kimi"))),
+            Some(PathBuf::from(r"D:\kimi\bin\kimi.exe")));
+    }
 }

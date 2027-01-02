@@ -1,5 +1,6 @@
 import json
 import os
+from pathlib import Path
 
 import pytest
 
@@ -86,6 +87,17 @@ def test_kimi_status(tmp_path, last, shown):
     [s] = view(tmp_path, procs=[Proc(7, "kimi", "D:\\p\\Z", [], NOW - 60)])
     assert (s["agent"], s["title"], s["folder"], s["status"]) == ("kimi", "Kimi work", "Z", shown)
     assert s["last"] == "看完了"
+
+
+def test_kimi_sessions_path_follows_kimi_code_home(tmp_path, monkeypatch):
+    monkeypatch.delenv("KIMI_CODE_HOME", raising=False)
+    assert sessions.kimi_sessions_path(tmp_path) == tmp_path / ".kimi-code/sessions"
+    assert sessions.kimi_sessions_path() == Path.home() / ".kimi-code/sessions"
+    monkeypatch.setenv("KIMI_CODE_HOME", str(tmp_path / "kc"))
+    assert sessions.kimi_sessions_path() == tmp_path / "kc/sessions"
+    assert sessions.kimi_sessions_path(tmp_path) == tmp_path / ".kimi-code/sessions"
+    monkeypatch.setenv("KIMI_CODE_HOME", "relative-kimi")
+    assert sessions.kimi_sessions_path() == Path.home() / ".kimi-code/sessions"
 
 
 def test_process_without_records_is_still_listed(tmp_path):
