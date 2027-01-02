@@ -2,17 +2,20 @@
 # Start / stop the local Workbench server and change its common settings.
 #
 # No switches: open the window.
-#   -Status                     print "running <pid>" or "stopped"
+#   -Status                     print "running <pid>", "stopped", "port-in-use <pid>" or "other-data <pid>"
 #   -Start / -Stop              start or stop the server in the background
 #   -Apply "1,3,3"              save settings: desktop discovery (0/1), max parallel jobs, timeout hours
-#   -Shortcut                   create a Desktop shortcut that opens this panel
+#   -Shortcut                   create a Desktop shortcut that opens this panel for -DataFolder
 #   -Lang zh|en                 force the window language (default: the system UI language)
-param([switch]$Status, [switch]$Start, [switch]$Stop, [string]$Apply, [switch]$Shortcut, [string]$Lang)
+#   -DataFolder <path>          data folder to manage (default: WORKBENCH_DATA, then %LOCALAPPDATA%\Workbench)
+param([switch]$Status, [switch]$Start, [switch]$Stop, [string]$Apply, [switch]$Shortcut, [string]$Lang, [string]$DataFolder)
 
 $Root = $PSScriptRoot
 if (-not $Root) { $Root = Split-Path -Parent $MyInvocation.MyCommand.Path }
-$DataDir = $env:WORKBENCH_DATA
+$DataDir = $DataFolder
+if (-not $DataDir) { $DataDir = $env:WORKBENCH_DATA }
 if (-not $DataDir) { $DataDir = Join-Path $env:LOCALAPPDATA 'Workbench' }
+if (-not [System.IO.Path]::IsPathRooted($DataDir)) { $DataDir = Join-Path (Get-Location).Path $DataDir }
 $DataDir = [System.IO.Path]::GetFullPath($DataDir)
 $ConfigFile = Join-Path $DataDir 'config.json'
 $PassFile   = Join-Path $DataDir 'passcode.txt'
@@ -35,6 +38,7 @@ if ($Lang -eq 'zh') {
         status_running = '● 运行中（PID {0}）'
         status_stopped = '● 未运行'
         status_foreign = '● 端口 {0} 被其他程序占用'
+        status_other_data = '● 端口 {0} 被另一个数据目录的 Workbench 占用'
         status_starting = '● 正在启动...'
         status_stopping = '● 正在停止...'
         status_restarting = '● 正在重启...'
@@ -60,7 +64,7 @@ if ($Lang -eq 'zh') {
         btn_copy = '复制'
         btn_reset = '重置口令'
         pass_hint = '重置后所有已登录设备（含手机）都会退出，需要用新口令重新登录。'
-        footer = '关闭本窗口不会停止服务；「保存设置」会重启服务，运行中的任务不受影响。'
+        footer = '关闭本窗口不会停止服务；「保存设置」会重启服务，调小超时可能提前结束正在运行的任务。'
         feedback_saved = '设置已保存，服务已重启。'
         feedback_saved_stopped = '设置已保存（服务未运行，下次启动生效）。'
         feedback_copied = '口令已复制到剪贴板。'
@@ -68,15 +72,18 @@ if ($Lang -eq 'zh') {
         msg_start_timeout = "启动超时：16 秒内未监听 {0}。`n请查看日志：{1}"
         msg_stop_timeout = '未能在 5 秒内停止服务，请稍后重试。'
         msg_stop_confirm = "停止 Workbench 服务？`n界面会暂时无法访问；正在运行的任务会继续在后台运行，重新启动后仍可查看。"
-        msg_save_confirm = '保存设置需要重启服务才能生效，界面会短暂断开；正在运行的任务不受影响。继续吗？'
+        msg_save_confirm = "保存设置需要重启服务才能生效，界面会短暂断开；调小单任务超时后，正在运行的任务也按新时长计算，可能被提前结束。`n继续吗？"
         msg_restart_failed = '设置已保存，但服务重启失败，请点「启动」重试。'
         msg_reset_confirm = "重置口令后，所有已登录的设备（包括手机）都会退出登录，需要用新口令重新登录。`n确定继续吗？"
         msg_reset_failed = '口令重置失败（退出码 {0}）。'
+        msg_reset_restart_failed = '口令已重置，但服务未能重新启动，请点「启动」重试。'
         msg_read_pass_failed = '读取口令失败：{0}'
         msg_copy_failed = '复制失败：{0}'
         err_no_uv = '找不到 uv.exe，请先按 README 安装 uv。'
         err_no_config = '找不到配置文件：{0}。请先按 docs/setup.md 运行 setup。'
         err_port_busy = '端口 {0} 被其他程序占用，不是本目录的 Workbench。'
+        err_other_data = '端口被另一个数据目录的 Workbench 占用，本面板不能启动或停止它；请用对应数据目录的快捷方式打开面板。'
+        err_stop_failed = '未能停止服务，操作已取消。'
         msg_shortcut_created = '已创建快捷方式：{0}'
         not_configured = '（未配置）'
         apply_format = '格式：-Apply "桌面发现(0/1),最大并行数,超时小时"'
@@ -90,6 +97,7 @@ if ($Lang -eq 'zh') {
         status_running = '● Running (PID {0})'
         status_stopped = '● Not running'
         status_foreign = '● Port {0} is in use by another program'
+        status_other_data = '● Port {0} is in use by Workbench with another data folder'
         status_starting = '● Starting...'
         status_stopping = '● Stopping...'
         status_restarting = '● Restarting...'
@@ -115,7 +123,7 @@ if ($Lang -eq 'zh') {
         btn_copy = 'Copy'
         btn_reset = 'Reset'
         pass_hint = 'Resetting signs out every device, phones included; sign in again with the new passcode.'
-        footer = 'Closing this window leaves the server running. Saving settings restarts it; running jobs continue.'
+        footer = 'Closing this window leaves the server running. Saving restarts it; a lower timeout can end running jobs.'
         feedback_saved = 'Settings saved and the server restarted.'
         feedback_saved_stopped = 'Settings saved. They apply the next time the server starts.'
         feedback_copied = 'Passcode copied to clipboard.'
@@ -123,15 +131,18 @@ if ($Lang -eq 'zh') {
         msg_start_timeout = "Start timed out: nothing is listening on {0} after 16 seconds.`nSee the log: {1}"
         msg_stop_timeout = 'The server did not stop within 5 seconds. Try again.'
         msg_stop_confirm = "Stop the Workbench server?`nThe page becomes unavailable; running jobs keep running and can be followed again after you start it."
-        msg_save_confirm = 'Saving restarts the server to apply the change; the page briefly disconnects and running jobs are unaffected. Continue?'
+        msg_save_confirm = "Saving restarts the server to apply the change; the page briefly disconnects. A lower job timeout also applies to running jobs and may end them.`nContinue?"
         msg_restart_failed = 'Settings saved, but the server did not restart. Choose Start to try again.'
         msg_reset_confirm = "Resetting the passcode signs out every device, phones included; you will need the new passcode to sign in again.`nContinue?"
         msg_reset_failed = 'Resetting the passcode failed (exit code {0}).'
+        msg_reset_restart_failed = 'The passcode was reset, but the server did not restart. Choose Start to try again.'
         msg_read_pass_failed = 'Could not read the passcode: {0}'
         msg_copy_failed = 'Could not copy: {0}'
         err_no_uv = 'uv.exe was not found. Install uv as the README describes.'
         err_no_config = 'No config found: {0}. Run setup as docs/setup.md describes first.'
         err_port_busy = 'Port {0} is in use by another program, not this Workbench folder.'
+        err_other_data = 'Workbench with another data folder is serving this port; this panel cannot start or stop it. Open the panel from that data folder instead.'
+        err_stop_failed = 'The server did not stop; nothing else was changed.'
         msg_shortcut_created = 'Shortcut created: {0}'
         not_configured = '(not configured)'
         apply_format = 'Format: -Apply "desktop(0/1),max parallel,timeout hours"'
@@ -151,26 +162,32 @@ function Get-UvPath {
 
 $Uv = Get-UvPath
 
+# netstat -ano -p TCP prints local, foreign, state and PID; the state word is localised, so match the addresses only.
 function Get-ListenerPid {
     $out = & netstat.exe -ano -p TCP 2>$null
     foreach ($line in $out) {
-        if ($line -match '^\s*TCP\s+127\.0\.0\.1:' + $Port + '\s+\S+\s+LISTENING\s+(\d+)\s*$') {
+        if ($line -match '^\s*TCP\s+127\.0\.0\.1:' + $Port + '\s+0\.0\.0\.0:0\s+\S+\s+(\d+)\s*$') {
             return [int]$Matches[1]
         }
     }
     return $null
 }
 
+# Chain of parent processes (oldest last) plus whether the query itself failed, which must not count as "foreign".
 function Get-ProcessChain([int]$ProcessId) {
     $chain = @()
     $cur = $ProcessId
     for ($i = 0; $i -lt 8 -and $cur; $i++) {
-        $p = Get-CimInstance Win32_Process -Filter "ProcessId=$cur" -ErrorAction SilentlyContinue
+        try {
+            $p = Get-CimInstance Win32_Process -Filter "ProcessId=$cur" -ErrorAction Stop
+        } catch {
+            return @{ Chain = $chain; Failed = $true }
+        }
         if (-not $p) { break }
         $chain += $p
         $cur = [int]$p.ParentProcessId
     }
-    return $chain
+    return @{ Chain = $chain; Failed = $false }
 }
 
 function Test-InRoot([string]$ExePath) {
@@ -181,7 +198,22 @@ function Test-InRoot([string]$ExePath) {
     } catch { return $false }
 }
 
-# A listener on the port only counts when its process chain contains a Workbench server started from this folder.
+function Get-FolderKey([string]$Path) {
+    try { return [System.IO.Path]::GetFullPath($Path).TrimEnd('\').ToLowerInvariant() }
+    catch { return $Path.TrimEnd('\').ToLowerInvariant() }
+}
+
+# Data folder reported by the server that currently owns the port; $null when it cannot be asked.
+function Get-InstanceDataDir {
+    try {
+        $answer = Invoke-RestMethod -Uri "$Url/api/instance" -TimeoutSec 2 -ErrorAction Stop
+        if ($answer -and $answer.data_dir) { return [string]$answer.data_dir }
+    } catch { }
+    return $null
+}
+
+# A listener on the port only counts when its process chain contains a Workbench server started from
+# this folder and that server reports this panel's data folder. Failed process queries are not cached.
 $script:portVerdict = @{ Pid = $null; State = '' }
 function Get-WorkbenchState {
     $lp = Get-ListenerPid
@@ -189,23 +221,75 @@ function Get-WorkbenchState {
         $script:portVerdict = @{ Pid = $null; State = '' }
         return @{ State = 'stopped' }
     }
-    if ($script:portVerdict.Pid -eq $lp) { return $script:portVerdict }
-    $ours = Get-ProcessChain $lp | Where-Object {
+    if ($script:portVerdict.Pid -eq $lp -and $script:portVerdict.State) { return $script:portVerdict }
+    $walk = Get-ProcessChain $lp
+    if ($walk.Failed) { return @{ State = 'foreign'; Pid = $lp } }
+    $ours = $walk.Chain | Where-Object {
         $_.ExecutablePath -and (Test-InRoot $_.ExecutablePath) -and ($_.CommandLine -match '-m\s+workbench\s+run')
     } | Select-Object -First 1
-    if ($ours) { $script:portVerdict = @{ State = 'running'; Pid = $lp } }
-    else { $script:portVerdict = @{ State = 'foreign'; Pid = $lp } }
+    if (-not $ours) {
+        $script:portVerdict = @{ State = 'foreign'; Pid = $lp }
+        return $script:portVerdict
+    }
+    $served = Get-InstanceDataDir
+    if (-not $served -or (Get-FolderKey $served) -ne (Get-FolderKey $DataDir)) {
+        return @{ State = 'other-data'; Pid = $lp }
+    }
+    $script:portVerdict = @{ State = 'running'; Pid = $lp }
     return $script:portVerdict
 }
+
+# The server is launched through cmd.exe with its own file handles so it never inherits the
+# caller's stdout pipe (which would block a caller that captures this script's output).
+$script:launchSource = @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class WbLaunch {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct STARTUPINFO {
+        public int cb;
+        public string lpReserved, lpDesktop, lpTitle;
+        public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+        public short wShowWindow, cbReserved2;
+        public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct PROCESS_INFORMATION { public IntPtr hProcess, hThread; public int dwProcessId, dwThreadId; }
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool CreateProcess(string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit,
+        uint flags, IntPtr env, string cwd, ref STARTUPINFO si, out PROCESS_INFORMATION pi);
+    [DllImport("kernel32.dll")]
+    static extern bool CloseHandle(IntPtr handle);
+    public static int StartHidden(string commandLine, string cwd) {
+        var si = new STARTUPINFO();
+        si.cb = Marshal.SizeOf(typeof(STARTUPINFO));
+        si.dwFlags = 1;
+        si.wShowWindow = 0;
+        PROCESS_INFORMATION pi;
+        if (!CreateProcess(null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, false, 0x08000000,
+                           IntPtr.Zero, cwd, ref si, out pi))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        return pi.dwProcessId;
+    }
+}
+'@
 
 function Start-Workbench {
     $state = Get-WorkbenchState
     if ($state.State -eq 'running') { return $true }
+    if ($state.State -eq 'other-data') { throw $T.err_other_data }
     if ($state.State -eq 'foreign') { throw ($T.err_port_busy -f $Port) }
     if (-not $Uv) { throw $T.err_no_uv }
     if (-not (Test-Path -LiteralPath $ConfigFile)) { throw ($T.err_no_config -f $ConfigFile) }
-    Start-Process -FilePath $Uv -ArgumentList @('run', '--locked', 'python', '-m', 'workbench', 'run') `
-        -WorkingDirectory $Root -WindowStyle Hidden -RedirectStandardOutput $LogOut -RedirectStandardError $LogErr | Out-Null
+    if (-not ('WbLaunch' -as [type])) { Add-Type -TypeDefinition $script:launchSource }
+    $cmd = '"' + (Join-Path $env:SystemRoot 'System32\cmd.exe') + '" /d /s /c ""' + $Uv +
+        '" run --locked python -m workbench run > "' + $LogOut + '" 2> "' + $LogErr + '""'
+    [void][WbLaunch]::StartHidden($cmd, $Root)
     for ($i = 0; $i -lt 40; $i++) {
         Start-Sleep -Milliseconds 400
         if (Get-ListenerPid) { return $true }
@@ -216,6 +300,7 @@ function Start-Workbench {
 function Stop-Workbench {
     $state = Get-WorkbenchState
     if ($state.State -eq 'stopped') { return $true }
+    if ($state.State -eq 'other-data') { throw $T.err_other_data }
     if ($state.State -ne 'running') { throw ($T.err_port_busy -f $Port) }
     # End only the server process itself: running jobs and native terminal windows are
     # separate processes and survive a service restart (see the note at the top of workbench/jobs.py).
@@ -257,31 +342,39 @@ function Save-ConfigSettings([bool]$desktop, [int]$maxParallel, [double]$timeout
     }
 }
 
-$config = Read-Config
-if ($config -and $config.PSObject.Properties['port'] -and $config.port) {
-    $Port = [int]$config.port
+function Get-ConfigSnapshot {
+    $snap = @{ Ok = $false; Root = $T.not_configured; Port = $null; Desktop = $false; Max = 3; TimeoutH = 3.0 }
+    $cfg = Read-Config
+    if (-not $cfg) { return $snap }
+    $snap.Ok = $true
+    if ($cfg.PSObject.Properties['scan_desktop']) { $snap.Desktop = [bool]$cfg.scan_desktop }
+    if ($cfg.PSObject.Properties['max_parallel'] -and $cfg.max_parallel) { $snap.Max = [int]$cfg.max_parallel }
+    if ($cfg.PSObject.Properties['job_timeout'] -and $cfg.job_timeout) { $snap.TimeoutH = [double]$cfg.job_timeout / 3600 }
+    if ($cfg.PSObject.Properties['root'] -and $cfg.root) { $snap.Root = [string]$cfg.root }
+    if ($cfg.PSObject.Properties['port'] -and $cfg.port) { $snap.Port = [int]$cfg.port }
+    if ($snap.Max -lt 1) { $snap.Max = 1 }
+    if ($snap.Max -gt 8) { $snap.Max = 8 }
+    if ($snap.TimeoutH -lt 0.5) { $snap.TimeoutH = 0.5 }
+    if ($snap.TimeoutH -gt 24) { $snap.TimeoutH = 24 }
+    $snap.TimeoutH = [math]::Round($snap.TimeoutH, 1)
+    return $snap
+}
+
+$config = Get-ConfigSnapshot
+if ($config.Port) {
+    $Port = $config.Port
     $Url = "http://127.0.0.1:$Port"
 }
-$cfgDesktop = $false
-$cfgMax = 3
-$cfgTimeoutH = 3.0
-$rootShown = $T.not_configured
-if ($config) {
-    if ($config.PSObject.Properties['scan_desktop']) { $cfgDesktop = [bool]$config.scan_desktop }
-    if ($config.PSObject.Properties['max_parallel'] -and $config.max_parallel) { $cfgMax = [int]$config.max_parallel }
-    if ($config.PSObject.Properties['job_timeout'] -and $config.job_timeout) { $cfgTimeoutH = [double]$config.job_timeout / 3600 }
-    if ($config.PSObject.Properties['root'] -and $config.root) { $rootShown = [string]$config.root }
-}
-if ($cfgMax -lt 1) { $cfgMax = 1 }
-if ($cfgMax -gt 8) { $cfgMax = 8 }
-if ($cfgTimeoutH -lt 0.5) { $cfgTimeoutH = 0.5 }
-if ($cfgTimeoutH -gt 24) { $cfgTimeoutH = 24 }
-$cfgTimeoutH = [math]::Round($cfgTimeoutH, 1)
+$cfgDesktop = $config.Desktop
+$cfgMax = $config.Max
+$cfgTimeoutH = $config.TimeoutH
+$rootShown = $config.Root
 
 if ($Status) {
     $state = Get-WorkbenchState
     if ($state.State -eq 'running') { Write-Output "running $($state.Pid)" }
     elseif ($state.State -eq 'foreign') { Write-Output "port-in-use $($state.Pid)" }
+    elseif ($state.State -eq 'other-data') { Write-Output "other-data $($state.Pid)" }
     else { Write-Output 'stopped' }
     exit 0
 }
@@ -320,14 +413,15 @@ if ($Apply) {
 }
 if ($Shortcut) {
     try {
+        # The shortcut starts PowerShell directly (no script host) and stores the data folder it was made for.
         $desktop = [Environment]::GetFolderPath('Desktop')
         $name = if ($Lang -eq 'zh') { 'Workbench 控制台.lnk' } else { 'Workbench Console.lnk' }
         $lnk = Join-Path $desktop $name
-        $vbs = Join-Path $Root 'workbench-control.vbs'
+        $scriptFile = Join-Path $Root 'workbench-control.ps1'
         $ws = New-Object -ComObject WScript.Shell
         $sc = $ws.CreateShortcut($lnk)
-        $sc.TargetPath = Join-Path $env:WINDIR 'System32\wscript.exe'
-        $sc.Arguments = '"' + $vbs + '"'
+        $sc.TargetPath = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $sc.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $scriptFile + '" -DataFolder "' + $DataDir + '"'
         $sc.WorkingDirectory = $Root
         $sc.Description = $T.title
         $sc.Save()
@@ -560,6 +654,13 @@ $script:card2.Controls.Add($script:numTimeout)
 
 $script:btnSave = New-Button2 -Text $T.btn_save -X 512 -Y 10 -W 110 -H 32 -Parent $script:card2
 
+# The controls follow config.json until the user changes one; edited values are not overwritten by refreshes.
+$script:syncing = $false
+$script:userEdited = $false
+$script:cbDesktop.Add_CheckedChanged({ if (-not $script:syncing) { $script:userEdited = $true } })
+$script:numMax.Add_ValueChanged({ if (-not $script:syncing) { $script:userEdited = $true } })
+$script:numTimeout.Add_ValueChanged({ if (-not $script:syncing) { $script:userEdited = $true } })
+
 # --- current configuration (read-only) ---
 $script:card3 = New-Object WbCard
 $script:card3.Location = New-Object System.Drawing.Point(20, 324)
@@ -569,10 +670,10 @@ $script:form.Controls.Add($script:card3)
 [void](New-Label2 -Text $T.sec_info -Font $script:fSection -Color ([WbTheme]::Text) -X 18 -Y 14 -Parent $script:card3)
 
 [void](New-Label2 -Text $T.lbl_root -Font $script:fBody -Color ([WbTheme]::TextSecondary) -X 18 -Y 46 -Parent $script:card3)
-[void](New-Label2 -Text $rootShown -Font $script:fBody -Color ([WbTheme]::Text) -X 120 -Y 46 -Parent $script:card3)
+$script:lblRootVal = New-Label2 -Text $rootShown -Font $script:fBody -Color ([WbTheme]::Text) -X 120 -Y 46 -Parent $script:card3
 
 [void](New-Label2 -Text $T.lbl_port -Font $script:fBody -Color ([WbTheme]::TextSecondary) -X 18 -Y 70 -Parent $script:card3)
-[void](New-Label2 -Text "$Port" -Font $script:fBody -Color ([WbTheme]::Text) -X 120 -Y 70 -Parent $script:card3)
+$script:lblPortVal = New-Label2 -Text "$Port" -Font $script:fBody -Color ([WbTheme]::Text) -X 120 -Y 70 -Parent $script:card3
 [void](New-Label2 -Text $T.lbl_port_hint -Font $script:fBody -Color ([WbTheme]::TextSecondary) -X 172 -Y 70 -Parent $script:card3)
 
 [void](New-Label2 -Text $T.lbl_passfile -Font $script:fBody -Color ([WbTheme]::TextSecondary) -X 18 -Y 94 -Parent $script:card3)
@@ -624,7 +725,29 @@ function Show-Feedback([string]$text) {
     $script:footerTimer.Start()
 }
 
+function Update-ConfigView {
+    $snap = Get-ConfigSnapshot
+    $script:lblRootVal.Text = $snap.Root
+    $newPort = if ($snap.Port) { $snap.Port } else { 18473 }
+    if ($newPort -ne $Port) {
+        $script:Port = $newPort
+        $script:Url = "http://127.0.0.1:$newPort"
+        $script:portVerdict = @{ Pid = $null; State = '' }
+    }
+    $script:lblPortVal.Text = "$Port"
+    $script:lblSub.Text = "$Url  ·  $($T.data_folder) $DataDir"
+    if (-not $script:userEdited) {
+        $script:syncing = $true
+        try {
+            $script:cbDesktop.Checked = [bool]$snap.Desktop
+            $script:numMax.Value = [decimal]$snap.Max
+            $script:numTimeout.Value = [decimal]$snap.TimeoutH
+        } finally { $script:syncing = $false }
+    }
+}
+
 $script:update = {
+    Update-ConfigView
     $state = Get-WorkbenchState
     if ($state.State -eq 'running') {
         $script:lblState.Text = ($T.status_running -f $state.Pid)
@@ -634,6 +757,12 @@ $script:update = {
         $script:btnOpen.Enabled = $true
     } elseif ($state.State -eq 'foreign') {
         $script:lblState.Text = ($T.status_foreign -f $Port)
+        $script:lblState.ForeColor = [WbTheme]::Danger
+        $script:btnStart.Enabled = $false
+        $script:btnStop.Enabled = $false
+        $script:btnOpen.Enabled = $false
+    } elseif ($state.State -eq 'other-data') {
+        $script:lblState.Text = ($T.status_other_data -f $Port)
         $script:lblState.ForeColor = [WbTheme]::Danger
         $script:btnStart.Enabled = $false
         $script:btnStop.Enabled = $false
@@ -687,6 +816,8 @@ $script:btnOpen.Add_Click({
 
 $script:btnSave.Add_Click({
     try {
+        # Pick up config.json as it is now (port, root) without discarding the values being edited.
+        Update-ConfigView
         $desk = [bool]$script:cbDesktop.Checked
         $maxp = [int]$script:numMax.Value
         $hours = [double]$script:numTimeout.Value
@@ -694,18 +825,20 @@ $script:btnSave.Add_Click({
         if ($hours -lt 0.5 -or $hours -gt 24) { throw $T.apply_timeout_range }
         $state = Get-WorkbenchState
         if ($state.State -eq 'foreign') { throw ($T.err_port_busy -f $Port) }
+        if ($state.State -eq 'other-data') { throw $T.err_other_data }
         $running = $state.State -eq 'running'
         if ($running) {
             $ans = [System.Windows.Forms.MessageBox]::Show($T.msg_save_confirm, $T.title, 'YesNo', 'Question')
             if ($ans -ne [System.Windows.Forms.DialogResult]::Yes) { return }
         }
         Save-ConfigSettings $desk $maxp ($hours * 3600)
+        $script:userEdited = $false
         if ($running) {
             $script:form.Cursor = [System.Windows.Forms.Cursors]::WaitCursor
             $script:lblState.Text = $T.status_restarting
             $script:lblState.ForeColor = [WbTheme]::TextSecondary
             [System.Windows.Forms.Application]::DoEvents()
-            [void](Stop-Workbench)
+            if (-not (Stop-Workbench)) { throw $T.err_stop_failed }
             if (Start-Workbench) {
                 Show-Feedback $T.feedback_saved
             } else {
@@ -756,25 +889,41 @@ $script:btnReset.Add_Click({
         $ans = [System.Windows.Forms.MessageBox]::Show($T.msg_reset_confirm, $T.title, 'YesNo', 'Warning')
         if ($ans -ne [System.Windows.Forms.DialogResult]::Yes) { return }
         $script:form.Cursor = [System.Windows.Forms.Cursors]::WaitCursor
+        Update-ConfigView
         $state = Get-WorkbenchState
         if ($state.State -eq 'foreign') { throw ($T.err_port_busy -f $Port) }
-        $wasRunning = $state.State -eq 'running'
-        if ($wasRunning) { [void](Stop-Workbench) }
+        if ($state.State -eq 'other-data') { throw $T.err_other_data }
+        # Everything that can fail before the passcode changes is checked before the server is stopped.
         if (-not $Uv) { throw $T.err_no_uv }
-        Push-Location -LiteralPath $Root
+        if (-not (Test-Path -LiteralPath $ConfigFile)) { throw ($T.err_no_config -f $ConfigFile) }
+        $wasRunning = $state.State -eq 'running'
+        if ($wasRunning -and -not (Stop-Workbench)) { throw $T.err_stop_failed }
         try {
-            & $Uv run --locked python -m workbench passcode 2>&1 | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw ($T.msg_reset_failed -f $LASTEXITCODE) }
-        } finally { Pop-Location }
+            Push-Location -LiteralPath $Root
+            try {
+                & $Uv run --locked python -m workbench passcode 2>&1 | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw ($T.msg_reset_failed -f $LASTEXITCODE) }
+            } finally { Pop-Location }
+        } catch {
+            if ($wasRunning) { try { [void](Start-Workbench) } catch { } }
+            throw
+        }
         $script:lblState.Text = $T.status_restarting
         $script:lblState.ForeColor = [WbTheme]::TextSecondary
         [System.Windows.Forms.Application]::DoEvents()
-        if ($wasRunning) { [void](Start-Workbench) }
+        $restartFailed = $false
+        if ($wasRunning) {
+            try { $restartFailed = -not (Start-Workbench) } catch { $restartFailed = $true }
+        }
         $script:txtPass.Text = (Get-Content -LiteralPath $PassFile -Raw -Encoding UTF8 -ErrorAction Stop).Trim()
         $script:txtPass.UseSystemPasswordChar = $false
         $script:btnShow.Text = $T.btn_hide
         $script:passShown = $true
-        Show-Feedback $T.feedback_reset
+        if ($restartFailed) {
+            [System.Windows.Forms.MessageBox]::Show($T.msg_reset_restart_failed, $T.title, 'OK', 'Warning') | Out-Null
+        } else {
+            Show-Feedback $T.feedback_reset
+        }
     } catch {
         [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, $T.title, 'OK', 'Error') | Out-Null
     } finally {
