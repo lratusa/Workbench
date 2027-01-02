@@ -48,6 +48,9 @@ async function notify(news) {
   if (title === "手机工作台" && body === "任务状态已更新，请解锁查看。") {
     title = zh ? title : "Workbench";
     body = zh ? body : "Task updated. Unlock Workbench to view it.";
+  } else if (body === "有一项操作等你确认，请解锁查看。") {
+    title = zh ? title : "Workbench";
+    body = zh ? body : "An action is waiting for your decision. Unlock Workbench to view it.";
   } else if (news.tag === "test" && body === "Notifications work.") {
     body = zh ? "通知已开启。" : body;
   }

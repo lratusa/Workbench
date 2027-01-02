@@ -75,7 +75,7 @@ Each browser remembers its own choice, and so does the PC window (use its **中�
 ## Your projects and data
 
 - On first setup, `--root "D:\Code"` chooses a parent directory of trusted project folders. To switch roots, set `$env:WORKBENCH_DATA` to a **new private folder outside the project tree**, then configure it. Use the same variable when running that instance. By default data lives under `%LOCALAPPDATA%\Workbench`.
-- Desktop discovery is on with `setup --desktop` and off with `--no-desktop`. Codex, Claude Code, Kimi Code and Antigravity CLI support different operations. Existing terminals may be read-only. See [adapter versions](setup.md#已有的电脑会话) and the [optional terminal build](setup.md#可选的原生终端), both in Chinese.
+- Desktop discovery is on with `setup --desktop` and off with `--no-desktop`. Codex, Claude Code, Kimi Code and Antigravity CLI support different operations. Existing terminals may be read-only. When agy needs a confirmation in a task started from Workbench, it waits while you allow or deny that one action on your phone. This needs a version with `agy acp`, tested with 1.6.7. See [adapter versions](setup.md#已有的电脑会话) and the [optional terminal build](setup.md#可选的原生终端), both in Chinese.
 - The person controlling a signed-in device may run code and change files with the Windows user's permissions. Project selection is not an OS security boundary. Keep authentication data, uploads and history private. CLI providers may receive project content. Only use data you can share with them.
 - Stop the instance and use `uv run --locked python -m workbench passcode` to revoke sessions and passkeys. Do not attach private logs or credentials to issues.
 

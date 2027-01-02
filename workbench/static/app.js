@@ -1,5 +1,5 @@
 import { ui, onLanguageChange } from "./locale.js";
-import { feedback, refreshIssue, showIssue, conflictReason } from "./feedback.js";
+import { agentWords, feedback, refreshIssue, showIssue, conflictReason } from "./feedback.js";
 import { projectDesk } from "./pc.js";
 import { machineStatus } from "./status.js";
 import { attacher } from "./attach.js";
@@ -152,7 +152,7 @@ function drawLessons(t) {
 /* ---- one job */
 
 function answer(j, t, i) {
-  const words = t.answer || (t.outcome !== "done" && t.said) || "";
+  const words = agentWords(t.answer || (t.outcome !== "done" && t.said) || "");
   if (!words) return "";
   const copy = el("button", { type: "button", className: "act", textContent: ui("Copy", "复制") });
   copy.addEventListener("click", async () => {
@@ -174,6 +174,7 @@ function turn(j, t, i, fold) {
       el("p", { className: "meta", textContent: ui("Withdrawn. This won’t be sent. ", "已撤回，不会发送。") + removed.names.join(ui(", ", "、")) }));
   }
   if (t.withdrawn) return [...parts, el("p", { className: "meta", textContent: ui("Withdrawn. This won’t be sent.", "已撤回，不会发送。") })];
+  if (live && t.asked) parts.push(el("p", { className: "notice" }, el("a", { href: "#/desk/job-" + j.id, textContent: ui("This task is waiting for your decision. Open it ›", "这条任务在等你确认，点这里查看 ›") })));
   if (live) parts.push(t.said ? markdown(t.said) : "", el("p", { className: "meta live", textContent: t.activity.at(-1) || ui("Starting…", "启动中…") }));
   else parts.push(answer(j, t, i));
   if (t.outcome === "redirected") parts.push(el("p", { className: "meta", textContent: ui("Interrupted by your next message.", "被后续消息中断。") }));

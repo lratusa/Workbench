@@ -21,6 +21,9 @@ from workbench import agents, codex_live
 
 
 def mobile_command(agent, **kw):
+    if agent=="gemini" and not kw.get("copy_of"):
+        from workbench import acp_worker
+        return acp_worker.command(**kw)
     if agent!="codex" or kw.get("copy_of"):
         return agents.build_command(agent,**kw)
     outbox=Path(kw["outbox"])
@@ -68,7 +71,7 @@ def prepared_input(text,cwd,inbox,turns):
 
 
 def mailbox(folder, job):
-    if job.get("agent")!="codex" or not job.get("turns"):
+    if job.get("agent") not in ("codex","gemini") or not job.get("turns"):
         return None
     name=job["turns"][-1].get("control") or ""
     if not re.fullmatch(r"live-[0-9a-f]{32}\.sqlite",name):
@@ -201,6 +204,10 @@ def translate(item,seen=None):
 
 
 class Turn:
+    agent="Codex"
+    patience=60
+    parse=staticmethod(json.loads)
+
     def __init__(self,proc,db):
         self.proc,self.db=proc,db
         self.events=queue.Queue()
@@ -246,7 +253,7 @@ class Turn:
                 *lines,pending=pending.split(b"\n")
                 for raw in lines:
                     if raw.strip():
-                        self.events.put(json.loads(raw))
+                        self.events.put(self.parse(raw))
         except (OSError,ValueError):
             pass
         finally:
@@ -263,17 +270,20 @@ class Turn:
 
     def ask(self,method,**params):
         key=self.request(method,**params)
-        end=time.monotonic()+60
+        end=time.monotonic()+self.patience
         while time.monotonic()<end:
-            event=self.events.get(timeout=max(.05,end-time.monotonic()))
+            try:
+                event=self.events.get(timeout=max(.05,end-time.monotonic()))
+            except queue.Empty:
+                break
             if event is None:
-                raise RuntimeError("Codex 服务在初始化时退出。")
+                raise RuntimeError(self.agent+" 服务在初始化时退出。")
             if event.get("id")==key and not event.get("method"):
                 if "error" in event:
                     raise RuntimeError(method+" · "+str(event["error"].get("message","请求失败"))[:350])
                 return event["result"]
             self.consume(event)
-        raise RuntimeError("等待 Codex 启动超时。")
+        raise RuntimeError("等待 "+self.agent+" 启动超时。")
 
     def start(self,folder,resume,text,images=()):
         self.ask("initialize",clientInfo={"name":"workbench_mobile","title":"Workbench","version":"2.0"})
@@ -432,7 +442,7 @@ class Turn:
             try:
                 event=self.events.get(timeout=.12)
                 if event is None:
-                    raise RuntimeError("Codex 进程已退出，未收到本轮完成回执。")
+                    raise RuntimeError(self.agent+" 进程已退出，未收到本轮完成回执。")
                 self.consume(event)
             except queue.Empty:
                 pass

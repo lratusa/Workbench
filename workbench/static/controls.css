@@ -104,6 +104,11 @@ details.desk-event.question-history { background:var(--sheet); border:1px solid 
 #tool-sheet .question-option:has(input:checked) { border-color:var(--accent); background:var(--tint); }
 #tool-sheet .question-option p { margin:0; }
 #tool-sheet .question-option input { width:1.2rem; height:1.2rem; accent-color:var(--accent); margin:0; flex:none; }
+#tool-sheet .permission-text {
+  margin:.5rem 0; padding:.75rem; border:1px solid var(--line); border-radius:.7rem; background:var(--tint);
+  font:.86rem/1.55 ui-monospace,Consolas,monospace; white-space:pre-wrap; overflow-wrap:anywhere;
+}
+#tool-sheet .permission-actions button { flex:1; min-height:2.9rem; margin:0; }
 #question-submit,#question-draft,#file-store,#file-select { width:100%; margin-top:.68rem; }
 .desk-event.notice .tool-chip { margin-top:.6rem; background:var(--tint); color:var(--accent); }
 #pc-outstanding p.success { color:var(--accent); padding:.36rem 0; }

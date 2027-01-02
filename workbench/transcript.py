@@ -341,6 +341,8 @@ def _events(row, agent, calls, offset):
                 yield from _say("assistant", step.get("text_delta"))
             elif step.get("step_type") in ("run_command", "write_to_file", "view_file", "ask_permission"):
                 yield entry("command", step["step_type"])
+            elif step.get("step_type") == "tool" and step.get("state") == "ACTIVE" and step.get("summary"):
+                yield entry("command", str(step.get("tool_name") or "").replace("_", " ") + ": " + step["summary"])
         elif kind in ("user", "gemini"):
             content = row.get("content")
             if isinstance(content, list):

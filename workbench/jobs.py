@@ -904,6 +904,12 @@ class Jobs:
         return lead and turn.get("outcome")=="failed" and not turn.get("activity") and not turn.get("answer")
 
     def _prompt(self, job: dict, inbox: Path, copy_of: str | None) -> str:
+        words = self._words(job, inbox, copy_of)
+        if self.interactive_codex and job["agent"] == "gemini" and not job.get("lead"):
+            words += agents.PERMISSION_NOTE
+        return words
+
+    def _words(self, job: dict, inbox: Path, copy_of: str | None) -> str:
         turns, given, selected = self._input_parts(job)
         fresh = [t for _, t in selected]
         outbox = self._outbox(job)
@@ -958,6 +964,7 @@ class Jobs:
     def _follow(self, job: dict, proc):
         reader, turn, log = agents.Reader(job["agent"]), job["turns"][-1], self._log(job, "out")
         offset, rest, stopped = 0, b"", None
+        told = self._open_requests(job) if turn.get("asked") else set()  # announced before a restart
         while True:
             alive = self._alive(job, proc)
             with open(log, "rb") as f:
@@ -987,17 +994,55 @@ class Jobs:
                 if not alive:
                     self._finish(job, turn, seen, stopped, proc.returncode if proc else None)
                     return
+                if not stopped:
+                    told = self._note_asking(job, turn, told)
                 if not stopped and job["cancel"]:
                     stopped = "cancelled"
                 elif not stopped and job.get("redirect"):
                     stopped = "redirected"
-                elif not stopped and time.time() - turn["started"] > self._settings.job_timeout:
+                elif not stopped and self._worked(turn) > self._settings.job_timeout:
                     stopped = "timeout"
             if stopped:
                 kill_tree(job["pid"], job["pid_started"])
             self._stopping.wait(self._poll)
 
+    # ---- a permission request in the middle of a step
+
+    @staticmethod
+    def _worked(turn: dict) -> float:
+        """Seconds since the start, without the time it stood waiting for the person."""
+        now = time.time()
+        return now - turn["started"] - turn.get("waited", 0) - (now - turn["asked"] if turn.get("asked") else 0)
+
+    def _open_requests(self, job: dict) -> set:
+        if job["agent"] != "gemini" or not job["turns"][-1].get("control") or not job.get("session_id"):
+            return set()
+        from . import live_worker
+        return {p["id"] for p in live_worker.pending_questions(live_worker.mailbox(self._dir, job), job["session_id"])
+                if any(q.get("kind") == "permission" for q in p["questions"])}
+
+    def _note_asking(self, job: dict, turn: dict, told: set) -> set:
+        asking = self._open_requests(job)
+        if asking and not turn.get("asked"):
+            turn["asked"] = time.time()
+            self._save(job)
+        elif not asking and turn.get("asked"):
+            turn["waited"] = turn.get("waited", 0) + time.time() - turn.pop("asked")
+            self._save(job)
+        for key in asking - told if self._tell else ():
+            self._thread(self._announce_request, job, turn, key)
+        return told | asking
+
+    def _announce_request(self, job: dict, turn: dict, key: str):
+        with self._lock:
+            if (self._stopping.is_set() or job["state"] != "running" or job["cancel"] or job["turns"][-1] is not turn
+                    or key not in self._open_requests(job)):
+                return
+            news, unread = dict(copy.deepcopy(job), asking=True), self.unread() + 1
+        self._tell(news, unread)
+
     def _finish(self, job: dict, turn: dict, seen: agents.Progress, stopped: str | None, code: int | None):
+        turn.pop("asked", None)
         turn["ended"] = time.time()
         job["pid"] = job["pid_started"] = None
         error = None

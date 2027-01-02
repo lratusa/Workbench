@@ -6,6 +6,7 @@ import { tools } from "./controls.js";
 import { AGENTS } from "./pair.js";
 import { showReadOnly, launchConflict } from "./access.js";
 import { channel, syncNative, inputIssue } from "./native.js";
+import { agentWords } from "./feedback.js";
 import { modelTag, detailModel, reviewCount, reviewBody, terminalBatch } from "./trace.js";
 
 const STATES = {
@@ -64,7 +65,7 @@ function sessionRow(s,showReviews=false) {
       s.background && el("span",{className:"pc-kind",textContent:ui("Background", "后台")}),label(s.status)),
     el("div",{className:"pc-title",textContent:s.title || s.project}),
     (s.model || !!s.review_count || !!noticeCount(s) || !!s.prompt_count) && el("div",{className:"pc-model-meta"},modelTag(s),
-      !!(s.prompt_count||s.pending_question_count) && el("span",{className:"pc-notice-total",textContent:ui("Pending ", "待答 ")+((s.prompt_count||0)+(s.pending_question_count||0))}),
+      !!(s.prompt_count||s.pending_question_count) && el("span",{className:"pc-notice-total",textContent:(s.prompt_kind==="permission"?ui("Confirm ", "待确认 "):ui("Pending ", "待答 "))+((s.prompt_count||0)+(s.pending_question_count||0))}),
       !!s.unconfirmed_notice_count && el("span",{className:"pc-notice-total",textContent:ui("Check ", "待核对 ")+s.unconfirmed_notice_count}),
       !!noticeCount(s) && ((!s.pending_question_count&&!s.unconfirmed_notice_count) || (unreadNotice(s)&&!s.last_notice.question)) && el("span",{className:"pc-notice-total",textContent:unreadNotice(s)?
         (s.last_notice.question?ui("Unread question", "未读提问"):ui("Unread alert", "未读提醒"))+" · "+clock(s.last_notice.time):ui("Alerts ", "提醒 ")+noticeCount(s)+ui("", " 条")}),
@@ -225,7 +226,7 @@ function eventNode(item,agent,opened,raw=false) {
       }).join("\n\n");
       render(item.text,remaining);
     }
-    else render(item.text);
+    else render(item.who==="user"?item.text:agentWords(item.text));
     const parts=Object.entries(item.reply_parts||{});
     if(parts.length&&(state==="partial"||parts.some(([,v])=>v!==state))){
       const labels=parts.map(([i,v])=>ui("Q", "第 ")+(Number(i)+1)+ui(" ", " 题")+(questionLabels[v]||ui("Unconfirmed", "待核对")));
@@ -758,6 +759,7 @@ export function projectDesk(api, refresh) {
     $("desk-to").textContent=[s.project,name(s.agent),"#"+handle(s)].join(" · ");
     $("desk-send").textContent=(s.can_steer||s.can_redirect||s.status==="running"||(s.type==="session"&&s.can_send&&s.status==="working"))?ui("Queue", "排队"):s.type==="session"?ui("Send to thread", "发原线程"):ui("Send", "发送");
     const notes=pending ? ui("This only checks the receipt saved on the PC.", "查询只会读取电脑保存的回执。") :
+      s.prompts?.[0]?.questions[0]?.kind==="permission" ? ui("agy is waiting for you to allow or deny one action. Tap Confirm to see it.", "agy 有一项操作等你允许或拒绝，点「待确认」查看。") :
       s.prompts?.length ? ui("Tap Questions to answer. The input below only queues regular messages.", "点「待答」回答问题。下面的输入框只会排队发送普通消息。") :
       s.status==="blocked" ? ui("Message saved but not run. Check Task & files for details and retry manually.", "指令已保留，尚未执行。请在「任务与文件」中查看原因并手动重试。") :
       s.primary ? ui("This task is managed by the original Workbench. Choose Reply in task to continue.", "原工作台管理的任务，点「在原任务回复」可继续。") :

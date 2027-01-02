@@ -17,6 +17,7 @@ import psutil
 from .programs import program as _program
 
 AGENTS = ("claude", "codex", "kimi", "gemini")
+GEMINI_MODEL = "gemini-4-neon-high"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _KEEP = {"CLAUDE_CONFIG_DIR", "CLAUDE_CODE_GIT_BASH_PATH", "CLAUDE_CODE_OAUTH_TOKEN"}
 
@@ -84,7 +85,7 @@ def build_command(agent: str, *, cwd: Path, outbox: Path, prompt: str, session_i
         raise ValueError("kimi copies a session with copy_kimi")
     folders = ["--add-dir", str(outbox)] + (["--add-dir", str(inbox)] if inbox else [])
     if agent == "gemini":
-        args = ["--model", "gemini-4-neon-high", "--input-format", "stream-json", "--output-format", "stream-json",
+        args = ["--model", GEMINI_MODEL, "--input-format", "stream-json", "--output-format", "stream-json",
                 "--disable-slash-commands", *folders]
         if session_id:
             args += ["--conversation", session_id]
@@ -104,6 +105,10 @@ def build_command(agent: str, *, cwd: Path, outbox: Path, prompt: str, session_i
         args = ["-p", prompt, "--output-format", "stream-json", *folders]
         return Command(_program(agent) + args + (["--session", session_id] if session_id else []))
     raise ValueError(f"Unknown agent: {agent}")
+
+
+PERMISSION_NOTE = ("\n\n(If an action needs my permission, just try it: the request now reaches me on my phone, and I can allow or "
+                   "deny it there. Don't skip a step because you expect that nobody can confirm it.)")
 
 
 def attached_files(paths) -> str:
@@ -282,11 +287,17 @@ class Reader:
                 self._says(p, p.said + step["text_delta"])
             elif step["step_type"] in ("run_command", "write_to_file", "view_file", "ask_permission"):
                 self._did(p, step["step_type"].replace("_", " "))
+            elif step["step_type"] == "tool" and step.get("state") == "ACTIVE":
+                self._did(p, ": ".join(filter(None, (str(step.get("tool_name") or "").replace("_", " "), step.get("summary")))))
         elif e.get("event") == "result":
             result = e["result"]
             p.finished = True
+            p.denied = len(result.get("denied_actions") or [])
             if result.get("status") == "SUCCESS":
                 p.answer = result.get("response") or p.said
+                if not p.answer.strip():  # it says "SUCCESS" even when it stopped at a refusal
+                    p.error = ("agy 有一项操作需要确认，但这次无法询问，已被拒绝，没有执行。" if p.denied else
+                               "agy 结束了这一轮，但没有给出答复。可以重试，或发消息问它进展。")
             else:
                 p.error = str(result.get("error") or result.get("status") or "Gemini stopped.")
 

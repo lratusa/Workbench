@@ -320,7 +320,7 @@ class Desk:
                     pass
             self._prior_questions(j,item)
         for item in items:
-            if item["agent"]!="codex" or item["primary"] or item["status"]!="running":
+            if item["agent"] not in ("codex","gemini") or item["primary"] or item["status"]!="running":
                 continue
             job=self.jobs.pc_job(item["job_id"])
             if not job or not job.get("session_id") or job.get("cancel") or job.get("redirect"):
@@ -329,6 +329,8 @@ class Desk:
             pending=live_worker.pending_questions(path,job["session_id"])
             if pending:
                 item["prompt_count"]=sum(len(p["questions"]) for p in pending)
+                if any(q.get("kind")=="permission" for p in pending for q in p["questions"]):
+                    item["prompt_kind"]="permission"
         archives, invalid = self.reviews.index()
         items.extend(archives)
         native,external=self.native.index(self.sessions.list())
@@ -444,7 +446,7 @@ class Desk:
             if prompts:
                 result.update(prompts=prompts)
                 return result
-            if turns[-1].get("control"):
+            if turns[-1].get("control") and job["agent"]=="codex":
                 channel=live_worker.channel(self.settings.data_dir/"jobs",job)
                 if channel:
                     result.update(can_steer=True,turn_token=digest(["inflight",identity[:-1],channel[1]]))
@@ -457,7 +459,7 @@ class Desk:
             kind,sid=_target(target)
             job=self.jobs.pc_job(sid) if kind=="job" else None
             if (not job or job.get("primary") or job.get("state")!="running" or job.get("cancel")
-                    or job.get("redirect") or job.get("agent")!="codex" or not job.get("session_id")):
+                    or job.get("redirect") or job.get("agent") not in ("codex","gemini") or not job.get("session_id")):
                 raise HTTPException(409,"问题已结束，请刷新。")
             _check(job,body.version)
             path=live_worker.mailbox(self.settings.data_dir/"jobs",job)

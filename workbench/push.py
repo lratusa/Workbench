@@ -123,7 +123,10 @@ class Push:
     def tell(self, job: dict, unread: int):
         """News about a job, to every phone. Waits between tries, so call it in a thread of its own."""
         title, body = "手机工作台", "任务状态已更新，请解锁查看。"
-        message = {"title": title, "body": body, "tag": job["id"], "url": f"#/job/{job['id']}", "unread": unread}
+        url = f"#/job/{job['id']}"
+        if job.get("asking"):  # it stands still until the person decides
+            body, url = "有一项操作等你确认，请解锁查看。", f"#/desk/job-{job['id']}"
+        message = {"title": title, "body": body, "tag": job["id"], "url": url, "unread": unread}
         with self._lock:
             devices = list(self._state["devices"])
         threads = [threading.Thread(target=self._deliver, args=(d, message), daemon=True) for d in devices]

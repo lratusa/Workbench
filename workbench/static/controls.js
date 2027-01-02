@@ -10,6 +10,7 @@ const button=(text,onclick,id="",className="")=>el("button",{type:"button",textC
 const hint=textContent=>el("p",{className:"tool-hint",textContent});
 const title=textContent=>el("h3",{textContent});
 const chip=(text,fn)=>button(text,fn,"","tool-chip");
+const permission=s=>s?.prompts?.[0]?.questions[0]?.kind==="permission"&&s.prompts[0];
 const validBundle=b=>/^[a-f0-9]{16}$/.test(b);
 const LIMIT=500*1024*1024;
 
@@ -130,7 +131,7 @@ export function tools({api,active,perform,remember,stored,error,compose,question
     const count=s.prompts?.reduce((n,p)=>n+p.questions.length,0)||s.pending_question_count||0;
     terminal.textContent=s.agent==="codex"&&!count&&!s.open_questions?ui("Terminal", "终端 · 答题"):ui("Terminal", "终端");
     questions.hidden=!count||historical||(!s.can_send&&!s.can_terminal&&!s.prompts?.length);
-    questions.textContent=ui("Pending ", "待答 ")+count;
+    questions.textContent=permission(s)?ui("Confirm ", "待确认 ")+count:ui("Pending ", "待答 ")+count;
     interrupt.hidden=!s.can_interrupt || historical;
     close.hidden=!s.can_close || historical;
     close.textContent=s.closing?ui("Closing", "关闭中"):ui("Close CLI", "关闭 CLI");
@@ -274,7 +275,37 @@ export function tools({api,active,perform,remember,stored,error,compose,question
     return button(item.question_state==="partial"?ui("Answer remaining (", "回答剩余 ")+item.remaining.length+ui(")", " 题"):ui("Reply", "填写回复"),
       open(()=>openQuestions(item)),"","tool-chip reply-notice");
   }
+  // One action of agy that needs a yes or a no. The whole action is above the buttons, which don't float over it.
+  function openPermission(){
+    const s=session,prompt=permission(s),q=prompt.questions[0],act=q.action||{};
+    const g=show("questions",ui("agy asks to confirm", "agy 请求确认"),s);
+    dismiss.textContent=ui("Decide later", "稍后再定");
+    checkQuestion=now=>now.prompts?.[0]?.id===prompt.id;
+    const text=value=>el("pre",{className:"permission-text",textContent:value,tabIndex:0});
+    content.append(el("p",{className:"tool-strong",textContent:act.outside?
+      ui("Run this command outside the sandbox? It can then change files and programs beyond the project folder.", "允许在沙箱外运行这条命令吗？它可以改动项目文件夹以外的文件和程序。"):
+      act.tool==="run_command"?ui("Run this command?", "允许运行这条命令吗？"):ui("Allow this action?", "允许这项操作吗？")+" · "+(act.tool||"")}),
+      text(act.text||q.question));
+    if(act.more)content.append(text(act.more));
+    if(act.note)content.append(hint(ui("agy’s description: ", "agy 的说明：")+act.note));
+    if(act.masked)content.append(hint(ui("Something that looks like a password or key is hidden here.", "其中疑似密码或密钥的内容已隐藏。")));
+    if(act.cut)content.append(hint(ui("This can’t be shown in full, so it can only be denied here.", "内容无法完整显示，因此在手机上只能拒绝。")));
+    content.append(hint(ui("This counts for this one time. agy waits until you decide.", "只对这一次有效。你决定之前，agy 会一直等待。")));
+    const decide=async value=>{
+      if(frozen||!isCurrent(s,g)||session?.prompts?.[0]?.id!==prompt.id)return;
+      buttons.forEach(b=>b.disabled=true);
+      try{
+        await perform(s,"answer",{question:prompt.id,answers:[value]});
+        if(isCurrent(s,g))shell.close();
+      }catch(e){if(isCurrent(s,g))tell(e.message,true);}
+      finally{buttons.forEach(b=>b.disabled=false);}
+    };
+    const buttons=q.options.map(o=>button(o.label==="Allow"?ui("Allow once", "允许这一次"):ui("Deny", "拒绝"),()=>decide(o.label),
+      "permission-"+o.label.toLowerCase(),o.label==="Allow"?"solid":"tool-chip")).reverse();
+    content.append(el("div",{className:"tool-buttons permission-actions"},...buttons));
+  }
   function openQuestions(note=null){
+    if(!note&&permission(session)){if(!frozen&&active(session))openPermission();return;}
     const s=session,prompt=note?{questions:note.remaining.map(i=>{
       const q=note.questions[i];
       return {question:q.title,options:(q.options||[]).map(label=>({label})),isOther:true,number:i+1};
