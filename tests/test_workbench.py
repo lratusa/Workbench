@@ -1,4 +1,5 @@
 """Small real owner/phone integration tests. No login or model needed."""
+import json
 from pathlib import Path
 import socket
 import pytest
@@ -120,6 +121,21 @@ def test_setup_only_changes_explicit_switches(config, monkeypatch):
     assert not load(path).scan_desktop and load(path).site
     configure(None, state, remote=False)
     assert not load(path).site and not load(path).owner_login and key.read_bytes() != second
+
+
+def test_setup_keeps_settings_it_has_no_switch_for(config):
+    state = config.data_dir
+    path = state / "config.json"
+    assert "max_parallel" not in json.loads(path.read_text("utf-8"))  # unset ones keep following the defaults
+    raw = json.loads(path.read_text("utf-8"))
+    path.write_text(json.dumps(dict(raw, max_parallel=6, job_timeout=12 * 3600)), "utf-8")
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    configure(None, state, port=port, desktop=True)
+    saved = load(path)
+    assert (saved.max_parallel, saved.job_timeout) == (6, 12 * 3600)
+    assert saved.port == port and saved.scan_desktop and saved.root == config.root
 
 
 def test_parent_and_reader_share_one_port_and_reject_aliases(phone, config):

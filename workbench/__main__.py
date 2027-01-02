@@ -73,7 +73,9 @@ def configure(root=None, data=DATA, *, port=None, remote=None, desktop=None):
     else:
         login, hosts = tailscale() if remote else ("", [])
     data.mkdir(parents=True, exist_ok=True, mode=0o700)
-    settings = dict(root=str(root), owner_login=login, hostnames=hosts, port=port, scan_desktop=desktop)
+    # Settings without a switch here, such as job_timeout, stay as the owner saved them.
+    saved = json.loads(path.read_text(encoding="utf-8")) if previous else {}
+    settings = dict(saved, root=str(root), owner_login=login, hostnames=hosts, port=port, scan_desktop=desktop)
     if not (data / "auth.json").exists() or (previous and previous.owner_login != login):
         new_passcode(data)
     write_private(path, json.dumps(settings, ensure_ascii=False, indent=2))
