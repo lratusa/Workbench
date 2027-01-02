@@ -76,7 +76,7 @@ API = [("GET", "/api/jobs"), ("GET", "/api/jobs/x"), ("GET", "/api/projects"), (
        ("GET", "/api/pc/x/screen"), ("POST", "/api/pc/x/key"), ("POST", "/api/pc/x/files"),
        ("GET", "/api/pc/x/files/fid"), ("GET", "/api/pc/x/pictures/pid"), ("POST", "/api/terminal/x/answer"),
        ("POST", "/api/pc/receipts/lookup"), ("POST", "/api/pc/x/window"), ("POST", "/api/terminal/x/receipt"), ("GET", "/api/terminal/x"), ("POST", "/api/terminal/x")]
-OPEN = {("POST", "/api/login"), ("POST", "/api/login/passkey"), ("POST", "/api/login/passkey/options")}
+OPEN = {("POST", "/api/login"), ("POST", "/api/login/passkey"), ("POST", "/api/login/passkey/options"), ("GET", "/api/instance")}
 
 
 @pytest.mark.parametrize("method,path", API)

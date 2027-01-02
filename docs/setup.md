@@ -75,6 +75,30 @@ Copy-Item -LiteralPath "terminal\target\release\workbench-terminal.exe" -Destina
 
 普通任务查找 PATH 上的工具或已知的本机安装目录。[Claude Code](https://code.claude.com/docs/en/setup) 支持原生安装和 npm 的 Windows 二进制入口。可选原生终端只认限定的目录，包括用户 `.local\bin` 中的 Claude、`%LOCALAPPDATA%\agy\bin` 中的 agy，以及 npm 的用户目录、Program Files 的 nodejs 目录、用户目录下的 anaconda3。自定义 Node 版本管理器或多版本并存时，识别结果可能不同。原生终端不可用时仍可使用普通任务。
 
+### 可选的桌面控制台（Windows）
+
+不想每次在 PowerShell 里启停时，在仓库根目录运行下面的命令打开一个小面板（控制台窗口隐藏）：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\workbench-control.ps1
+```
+
+想在桌面放快捷方式（双击打开面板，不显示控制台窗口），运行一次下面的命令：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\workbench-control.ps1 -Shortcut
+```
+
+面板显示服务状态（运行中 PID / 未运行），提供「启动」「停止」「打开界面」；「设置」区可改桌面发现（`scan_desktop`）、最大并行任务数（`max_parallel`，1–8）和单任务超时（`job_timeout`，0.5–24 小时），「保存设置」经确认后重启服务生效；「当前配置」只读显示项目根目录、端口和口令文件位置；「登录口令」可显示/复制口令，或重置口令（旧登录全部失效，需用新口令重新登录）。界面文字随系统语言（中文/英文），可用 `-Lang zh` 或 `-Lang en` 指定。
+
+面板和 `setup` 用同一个数据目录：`-DataFolder <路径>` 优先，其次环境变量 `WORKBENCH_DATA`，都没有时用 `%LOCALAPPDATA%\Workbench`。快捷方式会保存创建时的数据目录，双击时不再依赖环境变量；要为另一个数据目录建快捷方式，带上 `-DataFolder` 重新运行 `-Shortcut`。端口、项目根目录和设置项随 `config.json` 刷新显示；在面板里改过设置但未保存时，这些改动不会被刷新覆盖。
+
+面板只把确认由本目录、本数据目录启动的 Workbench 进程当作「运行中」：进程链里包含 `-m workbench run` 且程序位于本仓库目录，并且该进程通过 `GET /api/instance` 报告的 `data_dir` 与本面板的数据目录一致。端口被其他程序占用、或被另一个数据目录的 Workbench 占用时，面板都会提示占用并禁用启动/停止，不会去动它。面板查不到进程信息时不会把结果当作占用缓存下来，下一次刷新会重查。「停止」前先确认，并且只结束服务进程本身：正在运行的任务和已打开的双控窗口会继续运行，重新启动服务后可继续查看（任务本来就设计为服务重启后存活，见 `workbench/jobs.py` 开头说明）。重启后，运行中的任务按新的 `job_timeout` 重新计算，调小超时可能提前结束正在运行的任务。
+
+「重置口令」在停服前先检查 `uv` 和配置文件；重置失败时，若服务原先在运行会重新启动它；重置成功但没能重启时会提示手动点「启动」。「保存设置」在停止服务失败时会如实提示，不会继续重启。
+
+脚本也支持命令行：`-Status`（打印 `running <pid>`、`stopped`、`port-in-use <pid>` 或 `other-data <pid>`）、`-Start`、`-Stop`、`-Apply "1,3,3"`（依次为桌面发现 0/1、最大并行任务数、超时小时），都可带 `-DataFolder <路径>`。用面板「启动」拉起的是隐藏的后台进程，不继承调用方的输出管道，关闭面板窗口不会停止服务，请用「停止」按钮。
+
 ## 常见问题
 
 - **端口被占用**　先确认原实例是否还在运行。新配置可用 `setup --port 18474`，浏览器和 Serve 上游也要改用对应端口。「学习」与主界面共用端口，无需再启动第二个服务。

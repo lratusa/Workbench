@@ -36,6 +36,13 @@ def login(client, config):
     assert client.post("/api/login", json={"passcode": secret}).status_code == 200
 
 
+def test_instance_reports_its_data_folder_without_login(phone, config):
+    assert phone.get("/api/pc").status_code == 401
+    answer = phone.get("/api/instance")
+    assert answer.status_code == 200
+    assert Path(answer.json()["data_dir"]) == config.data_dir.resolve()
+
+
 def test_learning_uses_the_same_lock_and_signout(phone, config):
     assert phone.get("/api/pc").status_code == 401
     assert phone.get("/learn/api/repos").status_code == 401

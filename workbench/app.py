@@ -164,6 +164,11 @@ def create_app(settings: Settings, auth: Auth, jobs: Jobs, sessions, teach, push
     def pc_status(full: bool=False):
         return host_status.read(full)
 
+    @app.get("/api/instance")
+    def instance():
+        """The data folder this process serves; the control panel compares it before acting."""
+        return {"data_dir": str(settings.data_dir.resolve())}
+
     @app.post("/api/login")
     def login(body: Login, request: Request):
         return sign_in(request, auth, body.passcode)
