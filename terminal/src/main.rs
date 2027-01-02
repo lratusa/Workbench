@@ -36,6 +36,15 @@ fn kimi_npm(prefixes: &[PathBuf]) -> Option<(PathBuf, Vec<String>)> {
         .find(|p| p.is_file())?;
     Some((node, vec![host.join(script).to_string_lossy().into_owned()]))
 }
+fn kimi_standalone_candidate(home: &std::path::Path, configured: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+    match configured.filter(|value| !value.is_empty()) {
+        Some(raw) => {
+            let root = PathBuf::from(raw);
+            root.is_absolute().then(|| root.join("bin/kimi.exe"))
+        }
+        None => Some(home.join(".kimi-code").join("bin/kimi.exe")),
+    }
+}
 fn pick_kimi(standalone: Option<(PathBuf, String)>, npm: Option<(PathBuf, Vec<String>)>)
     -> Option<(PathBuf, Vec<String>, &'static str)> {
     if let Some((path, seen)) = standalone {
@@ -63,11 +72,10 @@ fn program(name:&str)->io::Result<Program>{
         "codex"=>(prefixes.iter().find_map(|p| codex_program(p)).ok_or(io::ErrorKind::NotFound)?,vec![],"0.180.0"),
         "gemini"=>(local.join("agy/bin/agy.exe"),vec![],"1.6.6"),
         "kimi"=>{
-            let standalone = env::var_os("KIMI_CODE_HOME").filter(|v|!v.is_empty()).map(PathBuf::from)
-                .unwrap_or_else(|| home.join(".kimi-code")).join("bin/kimi.exe");
-            let found = standalone.is_file().then(|| {
-                let probe = Program{path:standalone.clone(), args:vec![], supported:KIMI_STANDALONE};
-                (standalone, version(&probe))
+            let standalone = kimi_standalone_candidate(&home, env::var_os("KIMI_CODE_HOME").as_deref());
+            let found = standalone.filter(|path| path.is_file()).map(|path| {
+                let probe = Program{path:path.clone(), args:vec![], supported:KIMI_STANDALONE};
+                (path, version(&probe))
             });
             pick_kimi(found, kimi_npm(&prefixes)).ok_or(io::ErrorKind::NotFound)?
         },
@@ -312,5 +320,16 @@ mod tests{
         let (path,_,supported)=pick_kimi(None,Some((PathBuf::from("node.exe"),vec!["main.mjs".into()]))).unwrap();
         assert_eq!((path.as_path(),supported),(std::path::Path::new("node.exe"),"2.5.1"));
         assert!(pick_kimi(None,None).is_none());
+    }
+    #[test]
+    fn kimi_standalone_ignores_a_relative_kimi_code_home(){
+        use std::ffi::OsStr;
+        let home=std::path::Path::new(r"C:\Users\a");
+        let default=Some(home.join(".kimi-code").join("bin/kimi.exe"));
+        assert_eq!(kimi_standalone_candidate(home,None),default);
+        assert_eq!(kimi_standalone_candidate(home,Some(OsStr::new(""))),default);
+        assert_eq!(kimi_standalone_candidate(home,Some(OsStr::new("relative"))),None);
+        assert_eq!(kimi_standalone_candidate(home,Some(OsStr::new(r"D:\kimi"))),
+            Some(PathBuf::from(r"D:\kimi\bin\kimi.exe")));
     }
 }

@@ -43,7 +43,13 @@ def installed_programs(home, local, prefixes):
 
 def kimi_standalone(home):
     """The self-contained Kimi CLI installed under KIMI_CODE_HOME/bin, beside the npm pair."""
-    root = Path(os.environ.get("KIMI_CODE_HOME") or Path(home) / ".kimi-code").expanduser()
+    raw = os.environ.get("KIMI_CODE_HOME")
+    if raw:
+        root = Path(raw).expanduser()
+        if not root.is_absolute():
+            return None
+    else:
+        root = Path(home) / ".kimi-code"
     return root / "bin" / "kimi.exe"
 
 
@@ -59,7 +65,7 @@ KIMI_EXE = kimi_standalone(_home)
 
 def kimi_standalone_ok():
     """Same choice as programs.program("kimi"): the standalone CLI only when its version matches."""
-    return KIMI_EXE.is_file() and programs.kimi_version(KIMI_EXE) == programs.KIMI_SUPPORTED
+    return bool(KIMI_EXE) and KIMI_EXE.is_file() and programs.kimi_version(KIMI_EXE) == programs.KIMI_SUPPORTED
 
 
 def _allowed_executable(agent, path):

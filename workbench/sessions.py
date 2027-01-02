@@ -180,8 +180,10 @@ def _same(a: str, b: str) -> bool:
 
 def kimi_sessions_path(home: Path | None = None) -> Path:
     """Kimi Code's data root follows KIMI_CODE_HOME; an explicit home stays a sandbox with ~/.kimi-code."""
-    override = os.environ.get("KIMI_CODE_HOME") if home is None else None
-    return (Path(override).expanduser() if override else (home or Path.home()) / ".kimi-code") / "sessions"
+    override = Path(os.environ["KIMI_CODE_HOME"]).expanduser() if home is None and os.environ.get("KIMI_CODE_HOME") else None
+    if override and not override.is_absolute():
+        override = None
+    return (override or (home or Path.home()) / ".kimi-code") / "sessions"
 
 
 class Sessions:

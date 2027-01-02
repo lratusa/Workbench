@@ -148,6 +148,52 @@ def test_kimi_old_standalone_falls_back_to_npm_pair(tmp_path, monkeypatch):
     assert not native_bridge._allowed_executable("kimi", node)
 
 
+def test_kimi_version_retries_a_failed_check(tmp_path, monkeypatch):
+    from workbench import programs
+    exe = tmp_path / "kimi.exe"
+    exe.touch()
+    clock = [1000.0]
+    calls = []
+
+    def probe(path):
+        calls.append(path)
+        return "" if len(calls) == 1 else "2.12.0"
+
+    monkeypatch.setattr(programs, "_probe_kimi", probe)
+    monkeypatch.setattr(programs, "_kimi_clock", lambda: clock[0])
+    assert programs.kimi_version(exe) == ""
+    clock[0] += 30
+    assert programs.kimi_version(exe) == "" and len(calls) == 1
+    clock[0] += 31
+    assert programs.kimi_version(exe) == "2.12.0" and len(calls) == 2
+    clock[0] += 3600
+    assert programs.kimi_version(exe) == "2.12.0" and len(calls) == 2
+
+
+def test_relative_kimi_code_home_falls_back_to_npm_pair(tmp_path, monkeypatch):
+    import native_bridge
+    from workbench import programs, sessions
+    npm = tmp_path / "npm"
+    shim = npm / "kimi.cmd"
+    script = npm / "node_modules/@moonshot-ai/kimi-code/dist/main.mjs"
+    node = npm / "node.exe"
+    script.parent.mkdir(parents=True)
+    for item in (shim, script, node):
+        item.touch()
+    monkeypatch.setenv("KIMI_CODE_HOME", "relative-kimi")
+    monkeypatch.setenv("PATH", os.pathsep.join(map(str, [npm, tmp_path])))
+    assert programs.kimi_home() is None
+    assert programs.kimi_standalone() is None
+    assert programs.kimi_standalone_supported() is False
+    assert native_bridge.kimi_standalone(tmp_path) is None
+    assert sessions.kimi_sessions_path() == Path.home() / ".kimi-code" / "sessions"
+    assert programs.program("kimi") == [str(node), str(script)]
+    monkeypatch.setattr(native_bridge, "KIMI_EXE", None)
+    monkeypatch.setattr(native_bridge, "PROVIDERS", dict(native_bridge.PROVIDERS, kimi=node))
+    assert native_bridge._allowed_executable("kimi", node)
+    assert not native_bridge._allowed_executable("kimi", tmp_path / "relative-kimi" / "bin" / "kimi.exe")
+
+
 def test_kimi_standalone_defaults_to_dot_kimi_code(tmp_path, monkeypatch):
     import native_bridge
     monkeypatch.delenv("KIMI_CODE_HOME", raising=False)

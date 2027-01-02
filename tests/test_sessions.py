@@ -96,6 +96,8 @@ def test_kimi_sessions_path_follows_kimi_code_home(tmp_path, monkeypatch):
     monkeypatch.setenv("KIMI_CODE_HOME", str(tmp_path / "kc"))
     assert sessions.kimi_sessions_path() == tmp_path / "kc/sessions"
     assert sessions.kimi_sessions_path(tmp_path) == tmp_path / ".kimi-code/sessions"
+    monkeypatch.setenv("KIMI_CODE_HOME", "relative-kimi")
+    assert sessions.kimi_sessions_path() == Path.home() / ".kimi-code/sessions"
 
 
 def test_process_without_records_is_still_listed(tmp_path):
